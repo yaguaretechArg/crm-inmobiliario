@@ -31,7 +31,8 @@ create table storage.buckets (id text primary key, name text not null, public bo
 create table storage.objects (
   id uuid primary key default gen_random_uuid(),
   bucket_id text references storage.buckets (id),
-  name text not null
+  name text not null,
+  unique (bucket_id, name)  -- as in Supabase (bucketid_objname): uploads with upsert rely on it
 );
 create function storage.foldername(name text) returns text[] language sql immutable as $$
   select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1]

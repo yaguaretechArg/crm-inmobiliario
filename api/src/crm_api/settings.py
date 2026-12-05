@@ -64,6 +64,11 @@ class Settings(BaseSettings):
         return self.jwt_issuer.rstrip("/") or self.auth_url
 
     @property
+    def public_files_url(self) -> str:
+        """Base of the public bucket `org-public` (catalog photos): + "/<org_id>/<path>"."""
+        return self.supabase_url.rstrip("/") + "/storage/v1/object/public/org-public"
+
+    @property
     def jwks_url(self) -> str:
         return self.auth_url + "/.well-known/jwks.json"
 

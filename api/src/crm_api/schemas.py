@@ -274,3 +274,43 @@ class LeadPatch(BaseModel):
         if value is None:
             raise UserInputError("Elegí el canal y la operación")
         return value
+
+
+# ───────── catalog ─────────
+
+UnitKind = Literal["lote", "casa", "departamento", "duplex", "monoambiente", "local", "oficina", "deposito"]
+UnitStatus = Literal["disponible", "reservado", "vendido"]
+UnitOperation = Literal["venta", "alquiler"]
+Currency = Literal["USD", "PYG", "ARS"]
+
+
+class Development(BaseModel):
+    id: uuid.UUID
+    name: str
+    city: str
+    address: str | None
+    status: str | None
+    cover_url: str | None
+    unit_count: int
+    available_count: int
+
+
+class DevelopmentDetail(Development):
+    description: str
+    financing: str | None
+    open_lead_count: int
+
+
+class Unit(BaseModel):
+    id: uuid.UUID
+    code: str
+    title: str
+    kind: UnitKind
+    operation: UnitOperation
+    status: UnitStatus
+    city: str
+    area_m2: float | None
+    price: float | None
+    currency: Currency
+    development_id: uuid.UUID | None
+    cover_url: str | None

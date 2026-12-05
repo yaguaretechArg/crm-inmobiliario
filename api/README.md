@@ -12,6 +12,8 @@ Servicio en Python (FastAPI) sobre el contrato `../docs/api/openapi-v1.yaml`. Ho
 | `getClient`, `updateClient` | `GET`, `PATCH /api/v1/clients/{client_id}` |
 | `listLeads`, `createLead` | `GET /api/v1/leads` (filtros), `POST /api/v1/leads` |
 | `getLead`, `updateLead` | `GET`, `PATCH /api/v1/leads/{lead_id}` |
+| `listDevelopments`, `getDevelopment` | `GET /api/v1/developments` (`q`, `city`), `GET /api/v1/developments/{development_id}` |
+| `listUnits`, `getUnit` | `GET /api/v1/units` (filtros), `GET /api/v1/units/{unit_id}` |
 | (deploy) | `GET /health`, fuera del contrato |
 
 El resto del contrato llega con sus tareas; mientras tanto el front sigue con los mocks.

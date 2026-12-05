@@ -250,6 +250,7 @@ const TEXT_LIMITS: Record<string, [label: string, max: number]> = {
   notes: ["Notas", 5000],
   note: ["Nota", 5000],
   q: ["Búsqueda", 200],
+  city: ["Ciudad", 200],
 };
 function badText(fields: Record<string, unknown>) {
   for (const [key, value] of Object.entries(fields)) {
@@ -265,6 +266,12 @@ function badText(fields: Record<string, unknown>) {
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const badEmail = (email: unknown) => typeof email === "string" && email.trim() !== "" && !EMAIL.test(email.trim());
 const cleanOptional = (v: string | null | undefined) => v?.trim() || null;
+
+const UNIT_ENUMS = {
+  kind: new Set(["lote", "casa", "departamento", "duplex", "monoambiente", "local", "oficina", "deposito"]),
+  status: new Set(["disponible", "reservado", "vendido"]),
+  operation: new Set(["venta", "alquiler"]),
+};
 
 const validChannel = new Set(["whatsapp", "instagram", "facebook", "web", "referido", "otro"]);
 const validOperation = new Set(["compra", "alquiler"]);
@@ -393,11 +400,14 @@ export const handlers = [
       const q = p.get("q")?.trim();
       const bad = badText({ q });
       if (bad) return bad;
-      if (stage) rows = rows.filter((l) => l.stage_id === stage);
-      if (agent) rows = rows.filter((l) => (agent === "none" ? l.assigned_agent_id === null : l.assigned_agent_id === agent));
-      if (channel) rows = rows.filter((l) => l.channel === channel);
-      if (unit) rows = rows.filter((l) => l.unit_id === unit);
-      if (dev) {
+      // A filter present but empty ("?stage_id=") matches nothing, as in the API (it is not an id);
+      // only an absent filter means "all". A channel outside the contract is 422, as in the API.
+      if (channel !== null && !validChannel.has(channel)) return INVALID_BODY();
+      if (stage !== null) rows = rows.filter((l) => l.stage_id === stage);
+      if (agent !== null) rows = rows.filter((l) => (agent === "none" ? l.assigned_agent_id === null : l.assigned_agent_id === agent));
+      if (channel !== null) rows = rows.filter((l) => l.channel === channel);
+      if (unit !== null) rows = rows.filter((l) => l.unit_id === unit);
+      if (dev !== null) {
         const unitsOfDev = new Set(db().units.filter((u) => u.org_id === ctx.org.id && u.development_id === dev).map((u) => u.id));
         rows = rows.filter((l) => l.development_id === dev || (l.unit_id !== null && unitsOfDev.has(l.unit_id)));
       }
@@ -545,7 +555,9 @@ export const handlers = [
     authed(({ request, ctx }) => {
       const p = new URL(request.url).searchParams;
       const q = p.get("q")?.trim();
-      const city = p.get("city");
+      const city = p.get("city")?.trim();
+      const bad = badText({ q, city });
+      if (bad) return bad;
       let rows = db().developments.filter((d) => d.org_id === ctx.org.id);
       if (q) rows = rows.filter((d) => includes(d.name, q) || includes(d.city, q));
       if (city) rows = rows.filter((d) => d.city === city);
@@ -571,12 +583,16 @@ export const handlers = [
       const p = new URL(request.url).searchParams;
       let rows = db().units.filter((u) => u.org_id === ctx.org.id);
       const dev = p.get("development_id");
-      if (dev) rows = rows.filter((u) => (dev === "none" ? u.development_id === null : u.development_id === dev));
+      // Present but empty matches nothing, as in the API; absent means all.
+      if (dev !== null) rows = rows.filter((u) => (dev === "none" ? u.development_id === null : u.development_id === dev));
       for (const key of ["kind", "status", "operation"] as const) {
         const v = p.get(key);
+        if (v !== null && !UNIT_ENUMS[key].has(v)) return INVALID_BODY(); // outside the contract's enum: 422, as in the API
         if (v) rows = rows.filter((u) => u[key] === v);
       }
       const q = p.get("q")?.trim();
+      const bad = badText({ q });
+      if (bad) return bad;
       if (q) rows = rows.filter((u) => includes(u.title, q) || includes(u.code, q) || includes(u.city, q));
       return HttpResponse.json(rows.map(toUnit));
     }),

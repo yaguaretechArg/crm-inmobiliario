@@ -305,11 +305,24 @@ describe("validación de textos y del inmueble", () => {
     expect(await title("POST", "/clients", { name: "Ana", phone: "+595 974 000 003", notes: "n".repeat(5001) })).toBe("Notas: hasta 5000 caracteres");
     expect(await title("GET", `/clients?q=${"a".repeat(201)}`)).toBe("Búsqueda: hasta 200 caracteres");
     expect(await title("GET", "/leads?q=a%00")).toBe("Búsqueda: tiene un carácter inválido");
+    expect(await title("GET", "/developments?q=a%00")).toBe("Búsqueda: tiene un carácter inválido");
+    expect(await title("GET", `/developments?city=${"c".repeat(201)}`)).toBe("Ciudad: hasta 200 caracteres");
+    expect(await title("GET", `/units?q=${"u".repeat(201)}`)).toBe("Búsqueda: hasta 200 caracteres");
+    expect(await title("GET", "/units?kind=chalet")).toBe("Revisá los datos enviados");
+    expect(await title("GET", "/leads?channel=")).toBe("Revisá los datos enviados");
 
     const client = (await call<{ id: string }>(SOLARI_AGENT, "POST", "/clients", { name: "Ana", phone: "+595 974 000 004", email: " " })).data;
     expect((await call<{ email: string | null }>(SOLARI_AGENT, "GET", `/clients/${client.id}`)).data.email).toBeNull();
     expect(await title("PATCH", `/clients/${client.id}`, { email: "sin-arroba" })).toBe("Revisá el email");
     expect(await title("POST", "/leads", { client_id: client.id, channel: "web", operation: "compra", note: "x".repeat(5001) })).toBe("Nota: hasta 5000 caracteres");
+  });
+
+  it("un filtro de id presente pero vacío no trae nada; ausente trae todo, como en la API", async () => {
+    const units = (await call<unknown[]>(SOLARI_AGENT, "GET", "/units")).data;
+    expect(units.length).toBeGreaterThan(0);
+    expect((await call<unknown[]>(SOLARI_AGENT, "GET", "/units?development_id=")).data).toEqual([]);
+    for (const key of ["stage_id", "agent_id", "development_id", "unit_id"])
+      expect((await call<unknown[]>(SOLARI_AGENT, "GET", `/leads?${key}=`)).data).toEqual([]);
   });
 
   it("buscar por teléfono sin dígitos (o en blanco) no trae a nadie", async () => {

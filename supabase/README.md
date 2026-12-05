@@ -15,6 +15,7 @@ del JWT y alta de organizaciones. Ver `../docs/adr/001-multi-tenant.md`.
 | `20261205000100_assign_active_members.sql` | Solo se asignan leads a miembros activos (`app.check_assignable()`). |
 | `20261205000200_assignment_history.sql` | Tipo de interacción `reasignacion`: cada cambio de asesor queda en el historial (trigger). |
 | `20261205000300_phone_e164.sql` | `organizations.phone_country` y teléfonos de clientes comparados en E.164 con ese país (`app.normalize_phone()`, `app.set_phone_country()`). |
+| `20261205000400_catalog_api.sql` | Bucket público `org-public` (fotos del catálogo, carpeta por organización), `developments.source_ref` para importar sin duplicar, y políticas de escritura del catálogo separadas por comando. |
 
 ## Reglas que aplica la base
 
@@ -153,6 +154,32 @@ Su subdominio, en los dos lugares que listan hosts exactos (no hay comodín: `ya
 1. `config.toml` → `[remotes.production.auth]` `additional_redirect_urls`: `https://<slug>.yaguaretech.net/auth/callback`, y `supabase/push-config.sh`.
 2. `../api/template.yaml` → `CorsOriginRegex` (y el `parameter_overrides` de `api/samconfig.toml`): `^https://(solari|<slug>)\.yaguaretech\.net$`, y `sam deploy`.
 
+## Catálogo (importar lo relevado)
+
+Los desarrollos y unidades entran desde un JSON (`{"developments": [...], "units": [...]}`, como
+`web/src/mocks/fixtures/solari.json`), no desde el código. Las fotos van al bucket público
+`org-public/<org_id>/…`: son las mismas que la inmobiliaria publica en su web; nada privado va ahí.
+Se puede correr de nuevo: actualiza lo que describe el archivo (desarrollos por su id de origen,
+unidades por `code`) y no toca el estado de las unidades que ya existen (reservas y ventas son del CRM).
+Escribe todo en una transacción: si algo falla, la base queda como estaba.
+
+En local (con `supabase start` y la organización creada):
+
+```bash
+eval "$(supabase status -o env | grep -E '^(API_URL|DB_URL|SECRET_KEY)=')"
+cd api && DATABASE_URL="$DB_URL" SUPABASE_URL="$API_URL" SUPABASE_SECRET_KEY="$SECRET_KEY" \
+  uv run python -m crm_api.catalog_import --org solari --catalog ../web/src/mocks/fixtures/solari.json --photos ../web/public
+```
+
+En la nube, con el script que carga las credenciales sin mostrarlas (la URL de la base de Secrets
+Manager y la clave secreta del proyecto del CLI) y se niega a seguir si falta alguna:
+
+```bash
+supabase/import-catalog.sh solari web/src/mocks/fixtures/solari.json web/public
+```
+
+Al terminar dice cuántos desarrollos, unidades y fotos cargó (Solari: 28, 144 y 119).
+
 ## Tests
 
 ```bash
@@ -167,5 +194,5 @@ asesor y admin, historial, Storage y token vencido. Corre en CI con cada PR que 
 
 ## Pendiente
 
-- Seed de `solari` y `rioclaro` a partir de `web/src/mocks/seed.ts` y `fixtures/solari.json`.
+- Los clientes y leads de la demo no se cargan en la nube (son de prueba); el catálogo se importa con `import-catalog.sh` (sección Catálogo).
 - Backup diario a S3 (tarea aparte).
