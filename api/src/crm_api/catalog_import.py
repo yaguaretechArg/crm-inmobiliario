@@ -1,17 +1,21 @@
-"""Imports a surveyed catalog (developments and units) into an organization, with its photos.
+"""Imports a surveyed catalog (developments, units and the Aguavista plan) into an organization.
 
     cd api && uv run python -m crm_api.catalog_import --org solari \\
         --catalog ../web/src/mocks/fixtures/solari.json --photos ../web/public
 
-The data is a JSON file, not code: {"developments": [...], "units": [...]} as in the mock fixture
-(other keys are ignored; Aguavista lots come with the module). It can run again:
-- developments are matched by `source_ref` (their id on the surveyed website), units by `code`;
-- what the file describes is updated (name, texts, price, area...), but a unit's `status` is only set
-  when the unit is created: once agents use the CRM, reservations and sales are theirs.
+The data is a JSON file, not code, as in the mock fixture: {"developments": [...], "units": [...],
+"aguavista_lots": [...], "aguavista_plan": {...}} (the last two optional; other keys are ignored).
+It can run again:
+- developments are matched by `source_ref` (their id on the surveyed website), units by `code`,
+  lots by their unit;
+- what the file describes is updated (name, texts, price, area, polygon...), but a unit's `status` is
+  only set when the unit is created: once agents use the CRM, reservations and sales are theirs.
+- Lots marked `"sample": true` were made up for the demo: neither they nor their units are imported.
+- The plan goes to the module's config (organization_modules); the import never turns the module on.
 
-Photos (`cover_url` relative to --photos) go to the public bucket `org-public/<org_id>/...` first;
-the rows are then written in one transaction, so a failure leaves the database as it was (photos
-already uploaded are simply replaced next time).
+Photos (`cover_url`, and the plan's `image_url`, relative to --photos) go to the public bucket
+`org-public/<org_id>/...` first; the rows are then written in one transaction, so a failure leaves
+the database as it was (photos already uploaded are simply replaced next time).
 
 Environment (never in the repo; see supabase/README.md → Catálogo):
 - DATABASE_URL: Postgres as the table owner (the pooler URL of the project), bypasses RLS.
@@ -33,8 +37,10 @@ from urllib.parse import quote
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from pydantic import TypeAdapter, ValidationError
 
-from .schemas import Currency, UnitKind, UnitOperation, UnitStatus
+from .schemas import Currency, FinancingPlan, Sector, UnitKind, UnitOperation, UnitStatus
 
 Upload = Callable[[str, Path], None]  # (object path in org-public, local file)
 
@@ -48,6 +54,9 @@ class Result:
     developments: int
     units: int
     photos: int
+    lots: int = 0
+    plan: bool = False
+    skipped_samples: int = 0
 
 
 def storage_uploader(supabase_url: str, secret_key: str, timeout: float = 30) -> Upload:
@@ -118,26 +127,48 @@ def _photo(row: dict[str, Any], photos: Path | None, where: str) -> Path | None:
     return file
 
 
-def load(path: Path) -> dict[str, list[dict[str, Any]]]:
+def load(path: Path) -> dict[str, Any]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise CatalogImportError(f"cannot read {path}: {e}") from e
     if not isinstance(data, dict):
         raise CatalogImportError("the catalog must be an object with `developments` and `units`")
-    out: dict[str, list[dict[str, Any]]] = {}
-    for key in ("developments", "units"):
+    out: dict[str, Any] = {}
+    for key in ("developments", "units", "aguavista_lots"):
         rows = data.get(key, [])
         if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
             raise CatalogImportError(f"`{key}` must be a list of objects")
         out[key] = rows
+    plan = data.get("aguavista_plan")
+    if plan is not None and not isinstance(plan, dict):
+        raise CatalogImportError("`aguavista_plan` must be an object")
+    out["aguavista_plan"] = plan
     return out
+
+
+def _polygon(value: Any, where: str) -> list[list[float]] | None:
+    """[[x, y], ...] normalized 0 to 1 over the plan image, at least 3 points; null = not drawn yet."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or len(value) < 3:
+        raise CatalogImportError(f"{where}: `polygon` must be null or a list of at least 3 [x, y] points")
+    points: list[list[float]] = []
+    for point in value:
+        if (
+            not isinstance(point, list)
+            or len(point) != 2
+            or not all(isinstance(c, int | float) and not isinstance(c, bool) and 0 <= c <= 1 for c in point)
+        ):
+            raise CatalogImportError(f"{where}: every polygon point must be [x, y] between 0 and 1")
+        points.append([float(point[0]), float(point[1])])
+    return points
 
 
 def import_catalog(
     database_url: str,
     org_slug: str,
-    catalog: dict[str, list[dict[str, Any]]],
+    catalog: dict[str, Any],
     photos: Path | None,
     upload: Upload | None,
 ) -> Result:
@@ -173,10 +204,17 @@ def import_catalog(
                 }
             )
 
+        lots_in: list[dict[str, Any]] = catalog.get("aguavista_lots", [])
+        samples = {lot.get("unit_id") for lot in lots_in if lot.get("sample") is True}
+
         units: list[dict[str, Any]] = []
         codes: set[str] = set()
+        skipped = 0
         for i, row in enumerate(catalog["units"]):
             where = f"units[{i}]"
+            if row.get("id") in samples:  # made up for the demo
+                skipped += 1
+                continue
             code = _text(row, "code", where)
             if code in codes:
                 raise CatalogImportError(f"{where}: repeated code {code!r}")
@@ -188,6 +226,7 @@ def import_catalog(
             name = _optional(row, "id", where) or code.lstrip("#")
             units.append(
                 {
+                    "ref": name,
                     "code": code,
                     "dev_ref": dev_ref,
                     "title": _text(row, "title", where),
@@ -203,8 +242,74 @@ def import_catalog(
                 }
             )
 
+        unit_refs = {u["ref"] for u in units}
+        lots: list[dict[str, Any]] = []
+        for i, row in enumerate(lots_in):
+            where = f"aguavista_lots[{i}]"
+            if row.get("sample") is True:
+                continue
+            unit_ref = row.get("unit_id")
+            if unit_ref not in unit_refs or any(lot["ref"] == unit_ref for lot in lots):
+                raise CatalogImportError(f"{where}: unit {unit_ref!r} is not in the file or has two lots")
+            features = row.get("features", [])
+            if not isinstance(features, list) or not all(isinstance(f, str) for f in features):
+                raise CatalogImportError(f"{where}: `features` must be a list of texts")
+            approximate = row.get("approximate", False)
+            if not isinstance(approximate, bool):
+                raise CatalogImportError(f"{where}: `approximate` must be true or false")
+            lots.append(
+                {
+                    "ref": unit_ref,
+                    "number": _text(row, "number", where),
+                    "block": _text(row, "block", where),
+                    "sector": _text(row, "sector", where),
+                    "front_m": _number(row, "front_m", where),
+                    "features": features,
+                    "polygon": _polygon(row.get("polygon"), where),
+                    "approximate": approximate,
+                }
+            )
+
+        plan: dict[str, Any] | None = None
+        plan_in = catalog.get("aguavista_plan")
+        if plan_in is not None:
+            where = "aguavista_plan"
+            if plan_in.get("development_id") not in refs:
+                raise CatalogImportError(f"{where}: development {plan_in.get('development_id')!r} is not in the file")
+            size = (plan_in.get("image_width"), plan_in.get("image_height"))
+            if not all(isinstance(n, int) and not isinstance(n, bool) and n > 0 for n in size):
+                raise CatalogImportError(f"{where}: `image_width` and `image_height` must be positive integers")
+            try:
+                sectors = TypeAdapter(list[Sector]).validate_python(plan_in.get("sectors"))
+                financing = TypeAdapter(list[FinancingPlan]).validate_python(plan_in.get("financing_plans"))
+            except ValidationError as e:
+                raise CatalogImportError(f"{where}: invalid sectors or financing_plans: {e.errors()[0]['msg']}") from e
+            image = _photo({"cover_url": plan_in.get("image_url")}, photos, f"{where}.image_url")
+            image_path = f"{org_id}/aguavista/plan{image.suffix}" if image else None
+            if image_path is None:  # --skip-photos: keep the image already uploaded, if any
+                stored = conn.execute(
+                    "select config ->> 'image_path' as path from public.organization_modules"
+                    " where org_id = %s and module_key = 'aguavista'",
+                    (org_id,),
+                ).fetchone()
+                image_path = stored["path"] if stored else None
+                if not image_path:
+                    raise CatalogImportError(f"{where}: the plan needs its image (run without --skip-photos)")
+            plan = {
+                "dev_ref": plan_in["development_id"],
+                "photo": image,
+                "cover_path": image_path,
+                "config": {
+                    "image_path": image_path,
+                    "image_width": size[0],
+                    "image_height": size[1],
+                    "sectors": [x.model_dump() for x in sectors],
+                    "financing_plans": [x.model_dump() for x in financing],
+                },
+            }
+
         uploaded = 0
-        pending = [r for r in devs + units if r["photo"] is not None]
+        pending = [r for r in [*devs, *units, plan] if r is not None and r["photo"] is not None]
         if pending and upload is None:
             raise CatalogImportError("photos need SUPABASE_URL and SUPABASE_SECRET_KEY (or run with --skip-photos)")
         for r in pending:
@@ -237,8 +342,9 @@ def import_catalog(
                 if saved is None:  # insert ... on conflict do update always returns the row
                     raise RuntimeError("developments upsert returned nothing")
                 dev_ids[d["ref"]] = saved["id"]
+            unit_ids: dict[str, Any] = {}
             for u in units:
-                conn.execute(
+                saved = conn.execute(
                     """
                     insert into public.units
                       (org_id, development_id, code, title, kind, operation, status, city, area_m2, price,
@@ -251,8 +357,41 @@ def import_catalog(
                       price = excluded.price, currency = excluded.currency,
                       cover_path = coalesce(excluded.cover_path, public.units.cover_path),
                       updated_at = now()
+                    returning id
                     """,
                     {**u, "org": org_id, "dev": dev_ids.get(u["dev_ref"])},
+                ).fetchone()
+                if saved is None:
+                    raise RuntimeError("units upsert returned nothing")
+                unit_ids[u["ref"]] = saved["id"]
+            for lot in lots:
+                conn.execute(
+                    """
+                    insert into public.aguavista_lots
+                      (unit_id, org_id, number, block, sector, front_m, features, polygon, approximate)
+                    values (%(unit)s, %(org)s, %(number)s, %(block)s, %(sector)s, %(front_m)s, %(features)s,
+                            %(polygon)s, %(approximate)s)
+                    on conflict (unit_id) do update set
+                      number = excluded.number, block = excluded.block, sector = excluded.sector,
+                      front_m = excluded.front_m, features = excluded.features, polygon = excluded.polygon,
+                      approximate = excluded.approximate
+                    """,
+                    {
+                        **lot,
+                        "unit": unit_ids[lot["ref"]],
+                        "org": org_id,
+                        "polygon": Jsonb(lot["polygon"]) if lot["polygon"] is not None else None,
+                    },
+                )
+            if plan is not None:
+                # The config only; whether the module is on stays as it was (a step of the onboarding).
+                conn.execute(
+                    """
+                    insert into public.organization_modules (org_id, module_key, enabled, config)
+                    values (%s, 'aguavista', false, %s)
+                    on conflict (org_id, module_key) do update set config = excluded.config
+                    """,
+                    (org_id, Jsonb({"development_id": str(dev_ids[plan["dev_ref"]]), **plan["config"]})),
                 )
             # Checked before committing: a mismatch rolls everything back.
             counted = conn.execute(
@@ -260,13 +399,27 @@ def import_catalog(
             select
               (select count(*) from public.developments
                where org_id = %(org)s and source_ref = any(%(refs)s)) as devs,
-              (select count(*) from public.units where org_id = %(org)s and code = any(%(codes)s)) as units
+              (select count(*) from public.units where org_id = %(org)s and code = any(%(codes)s)) as units,
+              (select count(*) from public.aguavista_lots where org_id = %(org)s and unit_id = any(%(lots)s)) as lots
             """,
-                {"org": org_id, "refs": list(refs), "codes": list(codes)},
+                {
+                    "org": org_id,
+                    "refs": list(refs),
+                    "codes": [u["code"] for u in units],
+                    "lots": [unit_ids[lot["ref"]] for lot in lots],
+                },
             ).fetchone()
-            if counted is None or (counted["devs"], counted["units"]) != (len(devs), len(units)):
+            expected = (len(devs), len(units), len(lots))
+            if counted is None or (counted["devs"], counted["units"], counted["lots"]) != expected:
                 raise CatalogImportError(f"the counts do not match the file after writing: {counted}")
-    return Result(developments=len(devs), units=len(units), photos=uploaded)
+    return Result(
+        developments=len(devs),
+        units=len(units),
+        photos=uploaded,
+        lots=len(lots),
+        plan=plan is not None,
+        skipped_samples=skipped,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -297,7 +450,11 @@ def main(argv: list[str] | None = None) -> int:
     except CatalogImportError as e:
         print(f"Nothing imported: {e}", file=sys.stderr)
         return 1
-    print(f"Imported {result.developments} developments and {result.units} units ({result.photos} photos).")
+    print(
+        f"Imported {result.developments} developments and {result.units} units ({result.photos} photos), "
+        f"{result.lots} Aguavista lots{' and the plan' if result.plan else ''}; "
+        f"skipped {result.skipped_samples} sample units of the demo."
+    )
     return 0
 
 

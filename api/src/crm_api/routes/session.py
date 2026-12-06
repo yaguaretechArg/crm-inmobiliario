@@ -3,7 +3,9 @@ from fastapi import APIRouter, Depends, Request
 from ..auth import Caller, get_caller
 from ..db import Database
 from ..errors import no_membership
+from ..modules import public_config
 from ..schemas import Me
+from ..settings import Settings
 
 router = APIRouter(tags=["sesión"])
 
@@ -12,6 +14,7 @@ router = APIRouter(tags=["sesión"])
 def get_me(request: Request, caller: Caller = Depends(get_caller)) -> Me:
     """Usuario actual, su organización, su marca y los módulos activos."""
     db: Database = request.app.state.db
+    settings: Settings = request.app.state.settings
     with db.member_tx(caller) as conn:
         # RLS limits every table to the caller's organization; the role comes from the membership,
         # not from the token, so a role changed after the token was issued shows right away.
@@ -43,6 +46,7 @@ def get_me(request: Request, caller: Caller = Depends(get_caller)) -> Me:
                 "name": row["name"],
                 "branding": row["branding"],
             },
-            "modules": modules,
+            # The public config: stored file paths become URLs (modules.public_config).
+            "modules": [{"key": m["key"], "config": public_config(settings, m["config"])} for m in modules],
         }
     )

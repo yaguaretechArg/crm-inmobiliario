@@ -283,23 +283,8 @@ function rawSeed(): MockDb {
         org_id: ORG_SOLARI,
         key: "aguavista",
         enabled: true,
-        config: {
-          development_id: solari.developments.find((x) => x.name.toLowerCase() === "aguavista")?.id ?? null,
-          image_url: "/mock-storage/org-solari/aguavista/masterplan.jpg",
-          image_width: 3000,
-          image_height: 2860,
-          sectors: [
-            { key: "marina", label: "Marina" },
-            { key: "golf", label: "Golf" },
-            { key: "bosque", label: "Bosque" },
-            { key: "acceso", label: "Acceso" },
-          ],
-          financing_plans: [
-            { id: "contado", name: "Contado (10% de descuento)", down_payment_pct: 100, installments: 0, discount_pct: 10, annual_rate_pct: 0 },
-            { id: "30-36", name: "Anticipo 30% + 36 cuotas sin interés", down_payment_pct: 30, installments: 36, discount_pct: 0, annual_rate_pct: 0 },
-            { id: "20-60", name: "Anticipo 20% + 60 cuotas (6% anual)", down_payment_pct: 20, installments: 60, discount_pct: 0, annual_rate_pct: 6 },
-          ],
-        },
+        // The plan is data (fixtures/solari.json → aguavista_plan), shared with the catalog import.
+        config: solari.aguavista_plan,
       },
     ],
     users: USERS,

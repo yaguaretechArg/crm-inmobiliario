@@ -178,7 +178,18 @@ Manager y la clave secreta del proyecto del CLI) y se niega a seguir si falta al
 supabase/import-catalog.sh solari web/src/mocks/fixtures/solari.json web/public
 ```
 
-Al terminar dice cuántos desarrollos, unidades y fotos cargó (Solari: 28, 144 y 119).
+Al terminar dice cuántos desarrollos, unidades, fotos y lotes cargó (Solari: 28 desarrollos,
+120 unidades, 120 fotos con la del plano y 32 lotes de Aguavista).
+
+**Aguavista:** si el archivo trae `aguavista_lots` y `aguavista_plan`, carga también los lotes
+(polígono sobre el plano, manzana, sector) y la configuración del plano en `organization_modules`,
+con la imagen en `org-public`. Los lotes marcados `"sample": true` son inventados para la demo: ni
+ellos ni sus unidades se importan. La importación **no prende el módulo**; eso es un paso del alta:
+
+```sql
+update organization_modules set enabled = true
+where org_id = (select id from organizations where slug = 'solari') and module_key = 'aguavista';
+```
 
 ## Tests
 

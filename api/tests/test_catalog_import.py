@@ -1,5 +1,6 @@
 """Importing a surveyed catalog: idempotent, keeps statuses set in the CRM, writes nothing on bad input."""
 
+import itertools
 import json
 import socket
 import threading
@@ -229,10 +230,137 @@ class TestImport:
                 """select app.create_organization('solari-prueba', 'Solari prueba', '{"display_name": "S", "primary": "#000", "primary_ink": "#fff"}', '595')"""
             )
         fixture = load(WEB / "src" / "mocks" / "fixtures" / "solari.json")
+        samples = {lot["unit_id"] for lot in fixture["aguavista_lots"] if lot.get("sample")}
+        real_units = [u for u in fixture["units"] if u["id"] not in samples]
         uploads = Uploads()
         result = import_catalog(schema, "solari-prueba", fixture, WEB / "public", uploads)
-        assert (result.developments, result.units) == (len(fixture["developments"]), len(fixture["units"])) == (28, 144)
-        assert result.photos == sum(1 for r in fixture["developments"] + fixture["units"] if r.get("cover_url"))
+        # The 24 lots made up for the demo (and their units) are not imported.
+        assert (result.developments, result.units, result.lots, result.skipped_samples) == (28, 120, 32, 24)
+        assert len(real_units) == 120 and result.plan
+        photos = sum(1 for r in fixture["developments"] + real_units if r.get("cover_url")) + 1  # + the plan
+        assert result.photos == photos
+
+
+PLAN = {
+    "development_id": "dev-1", "image_url": "/img/plan.jpg", "image_width": 3000, "image_height": 2000,
+    "sectors": [{"key": "marina", "label": "Marina"}],
+    "financing_plans": [{"id": "contado", "name": "Contado", "down_payment_pct": 100, "installments": 0, "discount_pct": 10, "annual_rate_pct": 0}],
+}  # fmt: skip
+SQUARE = [[0.1, 0.1], [0.2, 0.1], [0.2, 0.2], [0.1, 0.2]]
+
+
+def _with_lots(tmp_path: Path, **plan_changes: Any) -> tuple[Path, Path]:
+    """Two units of dev-1 with lots, one of them made up for the demo (sample), and the plan."""
+    path, photos = _catalog(tmp_path)
+    (photos / "img" / "plan.jpg").write_bytes(b"\xff\xd8 plan")
+    data = json.loads(path.read_text())
+    data["units"].append(
+        {"id": "unit-sim", "code": "AV-SIM", "title": "Lote simulado", "kind": "lote", "operation": "venta",
+         "city": "Encarnación", "development_id": "dev-1"}
+    )  # fmt: skip
+    data["aguavista_lots"] = [
+        {"unit_id": "unit-1", "number": "3", "block": "63", "sector": "marina", "front_m": 15, "features": ["al lago"],
+         "polygon": SQUARE, "approximate": True, "sample": False},
+        {"unit_id": "unit-sim", "number": "9", "block": "1", "sector": "golf", "front_m": None, "features": [],
+         "polygon": SQUARE, "approximate": False, "sample": True},
+    ]  # fmt: skip
+    data["aguavista_plan"] = {**PLAN, **plan_changes}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path, photos
+
+
+_orgs = itertools.count(1)
+
+
+def _new_org(schema: str, slug: str | None = None) -> tuple[str, str]:
+    """An organization of its own for one test: (slug, id)."""
+    slug = slug or f"lots-{next(_orgs)}"
+    with psycopg.connect(schema, autocommit=True) as conn:
+        row = conn.execute(
+            """select app.create_organization(%s, 'Lotes', '{"display_name": "L", "primary": "#000", "primary_ink": "#fff"}', '595')""",
+            (slug,),
+        ).fetchone()
+    assert row is not None
+    return slug, str(row[0])
+
+
+@pytest.fixture(scope="module")
+def zeta(schema: str) -> str:
+    return _new_org(schema, "zeta-lots")[1]
+
+
+class TestAguavista:
+    def test_imports_real_lots_and_the_plan_skips_samples_and_leaves_the_module_off(
+        self, schema: str, zeta: str, tmp_path: Path
+    ) -> None:
+        path, photos = _with_lots(tmp_path)
+        uploads = Uploads()
+        result = import_catalog(schema, "zeta-lots", load(path), photos, uploads)
+        assert (result.units, result.lots, result.plan, result.skipped_samples) == (3, 1, True, 1)
+        assert (f"{zeta}/aguavista/plan.jpg", "plan.jpg") in uploads.calls
+        with psycopg.connect(schema) as conn:
+            lots = conn.execute(
+                "select u.code, l.number, l.block, l.polygon, l.approximate, l.features from aguavista_lots l"
+                " join units u on u.id = l.unit_id where l.org_id = %s",
+                (zeta,),
+            ).fetchall()
+            module = conn.execute(
+                "select enabled, config from organization_modules where org_id = %s and module_key = 'aguavista'",
+                (zeta,),
+            ).fetchone()
+            dev = conn.execute(
+                "select id from developments where org_id = %s and source_ref = 'dev-1'", (zeta,)
+            ).fetchone()
+            sim = conn.execute("select count(*) from units where org_id = %s and code = 'AV-SIM'", (zeta,)).fetchone()
+        assert lots == [("#VT1", "3", "63", SQUARE, True, ["al lago"])]
+        assert sim == (0,)
+        assert module is not None and dev is not None
+        enabled, config = module
+        assert enabled is False  # turning it on is a step of the onboarding
+        assert config["development_id"] == str(dev[0]) and config["image_path"] == f"{zeta}/aguavista/plan.jpg"
+        assert config["sectors"] == PLAN["sectors"] and config["image_width"] == 3000
+
+        # Again, without photos: lots updated in place, the plan keeps its uploaded image.
+        again = import_catalog(schema, "zeta-lots", load(path), None, None)
+        assert (again.lots, again.plan, again.photos) == (1, True, 0)
+        with psycopg.connect(schema) as conn:
+            count = conn.execute("select count(*) from aguavista_lots where org_id = %s", (zeta,)).fetchone()
+            path_after = conn.execute(
+                "select config ->> 'image_path' from organization_modules where org_id = %s and module_key = 'aguavista'",
+                (zeta,),
+            ).fetchone()
+        assert count == (1,) and path_after == (f"{zeta}/aguavista/plan.jpg",)
+
+    @pytest.mark.parametrize(
+        ("lot", "plan", "message"),
+        [
+            ({"polygon": [[0.1, 0.1], [1.5, 0.2], [0.2, 0.2]]}, {}, "between 0 and 1"),
+            ({"polygon": [[0.1, 0.1]]}, {}, "at least 3"),
+            ({"unit_id": "unit-9"}, {}, "is not in the file"),
+            ({"features": "lago"}, {}, "`features` must be a list"),
+            ({"approximate": "sí"}, {}, "`approximate` must be true or false"),
+            ({}, {"development_id": "dev-9"}, "development 'dev-9' is not in the file"),
+            ({}, {"image_width": 0}, "positive integers"),
+            ({}, {"sectors": [{"key": "x"}]}, "invalid sectors or financing_plans"),
+        ],
+    )
+    def test_a_bad_lot_or_plan_writes_nothing(
+        self, schema: str, tmp_path: Path, lot: dict[str, Any], plan: dict[str, Any], message: str
+    ) -> None:
+        path, photos = _with_lots(tmp_path, **plan)
+        data = json.loads(path.read_text())
+        data["aguavista_lots"][0].update(lot)
+        path.write_text(json.dumps(data), encoding="utf-8")
+        slug, org_id = _new_org(schema)
+        with pytest.raises(CatalogImportError, match=message):
+            import_catalog(schema, slug, load(path), photos, Uploads())
+        assert _rows(schema, org_id) == {"devs": [], "units": []}
+
+    def test_the_plan_needs_its_image_the_first_time(self, schema: str, tmp_path: Path) -> None:
+        slug, _ = _new_org(schema)
+        path, _ = _with_lots(tmp_path)
+        with pytest.raises(CatalogImportError, match="the plan needs its image"):
+            import_catalog(schema, slug, load(path), None, None)
 
 
 class TestCommandLine:
@@ -256,7 +384,7 @@ class TestCommandLine:
         path, _ = _catalog(tmp_path)
         monkeypatch.setenv("DATABASE_URL", schema)
         assert main(["--org", "delta", "--catalog", str(path), "--skip-photos"]) == 0
-        assert "Imported 2 developments and 3 units (0 photos)." in capsys.readouterr().out
+        assert "Imported 2 developments and 3 units (0 photos), 0 Aguavista lots;" in capsys.readouterr().out
         bad, _ = _catalog(tmp_path, developments="nope")
         assert main(["--org", "delta", "--catalog", str(bad), "--skip-photos"]) == 1
         assert "Nothing imported:" in capsys.readouterr().err

@@ -1,7 +1,6 @@
 """Catalog: developments and units (read only; the catalog is imported, see supabase/seed)."""
 
 from typing import Any
-from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
 from psycopg import sql
@@ -10,6 +9,7 @@ from ..auth import Caller, get_caller
 from ..db import Database
 from ..errors import not_found
 from ..leads_sql import as_uuid, like_pattern, query_text
+from ..modules import public_url
 from ..schemas import MAX_SEARCH, Development, DevelopmentDetail, Unit, UnitKind, UnitOperation, UnitStatus
 from ..settings import Settings
 
@@ -45,11 +45,8 @@ def _db(request: Request) -> Database:
 
 
 def _cover_url(request: Request, path: str | None) -> str | None:
-    """Public URL of a photo in the bucket `org-public` (the column keeps `<org_id>/...`)."""
-    if not path:
-        return None
     settings: Settings = request.app.state.settings
-    return f"{settings.public_files_url}/{quote(path)}"
+    return public_url(settings, path)
 
 
 def _development(request: Request, row: dict[str, Any]) -> dict[str, Any]:
