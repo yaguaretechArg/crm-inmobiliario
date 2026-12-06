@@ -212,10 +212,13 @@ def import_catalog(
         skipped = 0
         for i, row in enumerate(catalog["units"]):
             where = f"units[{i}]"
-            if row.get("id") in samples:  # made up for the demo
+            code = _text(row, "code", where)
+            # The unit's reference in the file, computed once: lots point to it, samples are skipped by it,
+            # and it names the photo.
+            ref = _optional(row, "id", where) or code.lstrip("#")
+            if ref in samples:  # made up for the demo
                 skipped += 1
                 continue
-            code = _text(row, "code", where)
             if code in codes:
                 raise CatalogImportError(f"{where}: repeated code {code!r}")
             codes.add(code)
@@ -223,10 +226,9 @@ def import_catalog(
             if dev_ref is not None and dev_ref not in refs:
                 raise CatalogImportError(f"{where}: development {dev_ref!r} is not in the file")
             photo = _photo(row, photos, where)
-            name = _optional(row, "id", where) or code.lstrip("#")
             units.append(
                 {
-                    "ref": name,
+                    "ref": ref,
                     "code": code,
                     "dev_ref": dev_ref,
                     "title": _text(row, "title", where),
@@ -238,7 +240,7 @@ def import_catalog(
                     "price": _number(row, "price", where),
                     "currency": _choice(row, "currency", where, get_args(Currency), "USD"),
                     "photo": photo,
-                    "cover_path": f"{org_id}/units/{name}{photo.suffix}" if photo else None,
+                    "cover_path": f"{org_id}/units/{ref}{photo.suffix}" if photo else None,
                 }
             )
 

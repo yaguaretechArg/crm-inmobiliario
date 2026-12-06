@@ -331,6 +331,22 @@ class TestAguavista:
             ).fetchone()
         assert count == (1,) and path_after == (f"{zeta}/aguavista/plan.jpg",)
 
+    def test_a_sample_lot_skips_its_unit_also_when_the_unit_is_known_by_its_code(
+        self, schema: str, tmp_path: Path
+    ) -> None:
+        slug, org_id = _new_org(schema)
+        path, photos = _with_lots(tmp_path)
+        data = json.loads(path.read_text())
+        data["units"][-1].pop("id")  # the made-up unit, now known only by its code (AV-SIM)
+        data["aguavista_lots"][1]["unit_id"] = "AV-SIM"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        result = import_catalog(schema, slug, load(path), photos, Uploads())
+        assert (result.units, result.skipped_samples) == (3, 1)
+        with psycopg.connect(schema) as conn:
+            assert conn.execute(
+                "select count(*) from units where org_id = %s and code = 'AV-SIM'", (org_id,)
+            ).fetchone() == (0,)
+
     @pytest.mark.parametrize(
         ("lot", "plan", "message"),
         [
