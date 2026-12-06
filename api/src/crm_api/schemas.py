@@ -314,3 +314,51 @@ class Unit(BaseModel):
     currency: Currency
     development_id: uuid.UUID | None
     cover_url: str | None
+
+
+# ───────── module: aguavista ─────────
+
+
+class AguavistaLot(BaseModel):
+    unit_id: uuid.UUID
+    number: str
+    block: str
+    sector: str
+    kind: Literal["lote", "casa"]
+    area_m2: float | None
+    front_m: float | None
+    price: float | None
+    currency: Currency
+    status: UnitStatus
+    features: list[str]
+    polygon: list[list[float]] | None
+    approximate: bool
+    open_lead_count: int
+    cover_url: str | None
+
+
+class LotStatusInput(BaseModel):
+    status: UnitStatus
+
+
+class Sector(BaseModel):
+    key: str
+    label: str
+
+
+class FinancingPlan(BaseModel):
+    id: str
+    name: str
+    down_payment_pct: float
+    installments: int
+    discount_pct: float
+    annual_rate_pct: float
+
+
+class AguavistaPlan(BaseModel):
+    development_id: uuid.UUID
+    image_url: str
+    image_width: int
+    image_height: int
+    sectors: list[Sector]
+    financing_plans: list[FinancingPlan]

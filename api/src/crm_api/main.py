@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import errors
 from .auth import JwksVerifier, TokenVerifier
 from .db import Database
-from .routes import catalog, clients, leads, organizations, session
+from .routes import aguavista, catalog, clients, leads, organizations, session
 from .settings import Settings, get_settings
 
 PREFIX = "/api/v1"
@@ -53,6 +53,7 @@ def create_app(
     app.include_router(clients.router, prefix=PREFIX)
     app.include_router(leads.router, prefix=PREFIX)
     app.include_router(catalog.router, prefix=PREFIX)
+    app.include_router(aguavista.router, prefix=PREFIX)
 
     @app.get("/health", include_in_schema=False)
     def health() -> dict[str, str]:

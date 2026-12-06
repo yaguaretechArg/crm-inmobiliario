@@ -9,6 +9,9 @@ export async function downloadLotImage(opts: { imageUrl: string; width: number; 
   if (!lot.polygon) return;
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
     const i = new Image();
+    // The plan lives in Supabase Storage (another origin, which answers with CORS): without this the
+    // canvas is tainted and toBlob throws. Harmless for a same-origin image (the demo).
+    i.crossOrigin = "anonymous";
     i.onload = () => resolve(i);
     i.onerror = reject;
     i.src = imageUrl;
