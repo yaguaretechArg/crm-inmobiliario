@@ -1,0 +1,40 @@
+[project]
+name = "crm-backup"
+version = "0.1.0"
+description = "Backup diario de los datos del CRM inmobiliario a S3 (Lambda con pg_dump)"
+requires-python = ">=3.13"
+# Runtime: only boto3, which the Lambda image already has, and pg_dump (Dockerfile).
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "boto3>=1.35",
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S603", "S607", "S105", "S106", "S107", "E501", "N803"]
+
+[tool.mypy]
+strict = true
+files = ["handler.py"]
+
+[[tool.mypy.overrides]]
+module = ["boto3.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

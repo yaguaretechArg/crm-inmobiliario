@@ -1,0 +1,46 @@
+# Daily backup (backup/): lint, types, and a real dump + restore between two migrated databases.
+name: Backup
+
+on:
+  pull_request:
+    paths: ["backup/**", "supabase/**", ".github/workflows/backup.yml"]
+  push:
+    branches: [main]
+    paths: ["backup/**", "supabase/**", ".github/workflows/backup.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backup
+    services:
+      postgres:
+        # Supabase's major version: pg_dump in the Lambda image is 17 too (backup/Dockerfile).
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Postgres 17 client (pg_dump, psql)
+        run: |
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run pytest -q -W error
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+          PG_BIN: /usr/lib/postgresql/17/bin
