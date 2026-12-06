@@ -15,6 +15,15 @@ create table auth.users (
   id uuid primary key default gen_random_uuid(),
   email text unique
 );
+-- How each user signs in (email, here); the daily backup saves it with auth.users.
+create table auth.identities (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  provider text not null,
+  identity_data jsonb not null default '{}',
+  -- Generated, as in Supabase: a data-only dump must leave it out.
+  email text generated always as (lower(identity_data ->> 'email')) stored
+);
 
 -- Same behavior as Supabase: claims come from the request.jwt.claims setting.
 create function auth.jwt() returns jsonb language sql stable as $$
