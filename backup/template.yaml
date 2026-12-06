@@ -17,11 +17,19 @@ Parameters:
   AlertEmail:
     Type: String
     AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
-    Description: Where the alarms go (the subscription must be confirmed from that inbox).
+    Description: Where the alarms go (each subscription must be confirmed from its inbox).
+  AlertEmail2:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    Description: A second address for the alarms (optional).
   Schedule:
     Type: String
     Default: cron(0 6 * * ? *)
     Description: When it runs, in UTC (06:00 UTC = 03:00 in Paraguay).
+
+Conditions:
+  HasAlertEmail2: !Not [!Equals [!Ref AlertEmail2, ""]]
 
 Resources:
   BackupBucket:
@@ -104,10 +112,21 @@ Resources:
 
   AlertTopic:
     Type: AWS::SNS::Topic
+
+  AlertSubscription:
+    Type: AWS::SNS::Subscription
     Properties:
-      Subscription:
-        - Protocol: email
-          Endpoint: !Ref AlertEmail
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  AlertSubscription2:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail2
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail2
 
   BackupFailedAlarm:
     Type: AWS::CloudWatch::Alarm

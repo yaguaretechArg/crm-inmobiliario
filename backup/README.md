@@ -23,14 +23,15 @@ Stack aparte de la API: `crm-inmobiliario-backup` (`template.yaml`).
 cd backup
 sam build
 sam deploy --guided --profile yaguaretech   # la primera vez: stack crm-inmobiliario-backup, región sa-east-1,
-                                            # AlertEmail = adónde van las alertas; "resolve image repos": sí
+                                            # AlertEmail (y opcional AlertEmail2) = adónde van las alertas;
+                                            # "resolve image repos": sí
 ```
 
-`sam deploy --guided` guarda las respuestas en `backup/samconfig.toml` (fuera del repo: tiene el
-email). Las siguientes veces alcanza con `sam build && sam deploy --profile yaguaretech`.
+`sam deploy --guided` guarda las respuestas en `backup/samconfig.toml` (fuera del repo: tiene los
+emails). Las siguientes veces alcanza con `sam build && sam deploy --profile yaguaretech`.
 
-Después del primer deploy, **confirmar la suscripción** desde el email que manda AWS SNS: sin eso
-las alertas no llegan.
+Después del primer deploy, **confirmar la suscripción** desde el email que manda AWS SNS a cada
+dirección: la que no se confirma no recibe alertas.
 
 ## Probar en AWS
 
