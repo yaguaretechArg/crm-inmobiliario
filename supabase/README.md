@@ -191,6 +191,46 @@ update organization_modules set enabled = true
 where org_id = (select id from organizations where slug = 'solari') and module_key = 'aguavista';
 ```
 
+## Entorno de pruebas
+
+Un segundo proyecto en la nube, `crm-inmobiliario-pruebas` (`qqqsexfknlwkdvrycfti`, São Paulo), con datos
+de prueba y nunca los de Solari: para probar el front contra una API real y para aplicar migraciones y
+deploys antes que en producción. Misma configuración que producción (`[remotes.pruebas]` en
+`config.toml`), salvo las URLs de vuelta: hoy solo `http://localhost:3000`.
+
+- Base: la URL está en Secrets Manager, `crm-inmobiliario-pruebas/database-url` (pooler `aws-1-sa-east-1`).
+- El CLI sigue vinculado a producción: todo lo de pruebas lleva `--remote=qqqsexfknlwkdvrycfti` (o el nombre
+  del entorno en los scripts).
+- Datos: la inmobiliaria «Pruebas» (`pruebas`, país `595`, Aguavista prendido) con el catálogo relevado
+  (28 desarrollos, 120 unidades, 32 lotes y el plano) y dos admins invitados.
+- Supabase pausa los proyectos gratis después de 7 días sin uso: se reactiva desde el panel, sin perder nada.
+
+```bash
+# migraciones (la contraseña sale del secreto; nunca en pantalla)
+PW="$(aws secretsmanager get-secret-value --secret-id crm-inmobiliario-pruebas/database-url --profile yaguaretech \
+  --region sa-east-1 --query SecretString --output text | python3 -c 'import sys; from urllib.parse import urlsplit, unquote; print(unquote(urlsplit(sys.stdin.read().strip()).password or ""))')"
+supabase db push --remote=qqqsexfknlwkdvrycfti --password "$PW"; unset PW
+
+# configuración de Auth
+supabase/push-config.sh pruebas
+
+# catálogo
+PROJECT_REF=qqqsexfknlwkdvrycfti DB_SECRET_ID=crm-inmobiliario-pruebas/database-url \
+  supabase/import-catalog.sh pruebas web/src/mocks/fixtures/solari.json web/public
+```
+
+Front contra pruebas (en `web/.env.local`; la clave es la publicable, no es secreta):
+
+```bash
+NEXT_PUBLIC_SUPABASE_URL=https://qqqsexfknlwkdvrycfti.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_Y7AnnRAShWd-yKZJRkxY8w_wr80YJEY
+NEXT_PUBLIC_API_URL=https://9whha15omi.execute-api.sa-east-1.amazonaws.com/api/v1
+NEXT_PUBLIC_DEFAULT_ORG=pruebas
+```
+
+Un usuario invitado tiene que abrir primero el mail de invitación (no pedir un enlace nuevo): hasta que la
+acepta, el login por enlace le responde que no puede registrarse.
+
 ## Tests
 
 ```bash

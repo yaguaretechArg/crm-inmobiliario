@@ -117,7 +117,8 @@ puerto 6543), no la conexión directa, que en el plan gratuito es solo IPv6 y La
    aws secretsmanager get-secret-value --secret-id crm-inmobiliario/database-url --profile yaguaretech --region sa-east-1 \
      --query SecretString --output text | python3 -c 'import sys; from urllib.parse import urlsplit; p = urlsplit(sys.stdin.read().strip()); print(p.username, p.hostname, p.port, len(p.password or ""), "caracteres de contraseña")'
    ```
-   Tiene que mostrar `postgres.<ref> aws-0-sa-east-1.pooler.supabase.com 6543 N caracteres de contraseña`.
+   Tiene que mostrar `postgres.<ref> aws-N-sa-east-1.pooler.supabase.com 6543 N caracteres de contraseña`
+   (el número del host depende del proyecto: producción está en `aws-0`, pruebas en `aws-1`; el panel lo muestra).
 
 Un campo oculto (`read -s`, el prompt de `sam deploy --guided`) no sirve para esto: si el pegado no
 entra, se guarda otra cosa (una tecla, la ruta de una captura) sin que se note.
@@ -144,6 +145,24 @@ los logs de CloudWatch, sin mostrar el valor.
 La salida `ApiUrl` + `/api/v1` es el `NEXT_PUBLIC_API_URL` del front. CORS acepta solo los hosts
 exactos de `CorsOriginRegex` (uno por inmobiliaria; `yaguaretech.net` también tiene otros sitios): el
 alta de una inmobiliaria suma el suyo ahí y en `samconfig.toml`, y vuelve a deployar.
+
+### Entorno de pruebas
+
+Un segundo stack, `crm-inmobiliario-api-pruebas`, con la misma plantilla contra el proyecto de Supabase de
+pruebas (`supabase/README.md` → Entorno de pruebas). Los cambios de la API se pueden publicar ahí antes que en
+producción. Sus parámetros están en el entorno `pruebas` de `samconfig.toml` (fuera del repo); la primera vez:
+
+```bash
+uv export --no-dev --no-hashes --no-emit-project -o src/requirements.txt
+sam build --use-container
+sam deploy --config-env pruebas --stack-name crm-inmobiliario-api-pruebas --region sa-east-1 --profile yaguaretech \
+  --resolve-s3 --capabilities CAPABILITY_IAM --save-params \
+  --parameter-overrides 'SupabaseUrl=https://qqqsexfknlwkdvrycfti.supabase.co DatabaseUrlSecret=crm-inmobiliario-pruebas/database-url CorsOriginRegex=^http://localhost:3000$'
+```
+
+Después alcanza con `sam build --use-container && sam deploy --config-env pruebas --profile yaguaretech`.
+URL: `https://9whha15omi.execute-api.sa-east-1.amazonaws.com` (+ `/api/v1` para el front). CORS acepta solo
+`http://localhost:3000` hasta que haya una URL publicada de pruebas.
 
 ## Qué tiene que cumplir
 1. **Contrato:** `../docs/api/openapi-v1.yaml` (rutas, payloads, errores `problem+json`).

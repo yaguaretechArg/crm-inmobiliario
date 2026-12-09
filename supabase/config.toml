@@ -71,3 +71,27 @@ user = "env(SUPABASE_SMTP_USER)"
 pass = "env(SUPABASE_SMTP_PASS)"
 admin_email = "noreply@yaguaretech.net"
 sender_name = "Gestión inmobiliaria"
+
+# ───────── pruebas: a second cloud project with test data, never Solari's ─────────
+# Same settings as production; only the project and where Auth sends people back change.
+# Today the front is tried locally (http://localhost:3000); a published test URL goes here when there is one.
+[remotes.pruebas]
+project_id = "qqqsexfknlwkdvrycfti"
+
+[remotes.pruebas.api]
+enabled = false
+
+[remotes.pruebas.auth]
+site_url = "http://localhost:3000"
+additional_redirect_urls = [
+  "http://localhost:3000/auth/callback",
+]
+
+[remotes.pruebas.auth.email.smtp]
+enabled = true
+host = "email-smtp.sa-east-1.amazonaws.com"
+port = 587
+user = "env(SUPABASE_SMTP_USER)"
+pass = "env(SUPABASE_SMTP_PASS)"
+admin_email = "noreply@yaguaretech.net"
+sender_name = "Gestión inmobiliaria"
