@@ -5,6 +5,9 @@
 #
 #   supabase/import-catalog.sh solari web/src/mocks/fixtures/solari.json web/public
 #
+# Another project than the linked one (production), e.g. the test project:
+#   PROJECT_REF=<ref> DB_SECRET_ID=crm-inmobiliario-pruebas/database-url supabase/import-catalog.sh pruebas ...
+#
 # The organization must exist (supabase/README.md → Alta de una inmobiliaria). It can run again:
 # it updates what the file describes and keeps the statuses agents set in the CRM.
 # Needs the Supabase CLI logged in and linked, the AWS profile below and uv.
@@ -19,7 +22,7 @@ AWS_REGION_NAME="${AWS_REGION_NAME:-sa-east-1}"
 DB_SECRET_ID="${DB_SECRET_ID:-crm-inmobiliario/database-url}"
 
 cd "$(dirname "$0")/.."
-REF="$(cat supabase/.temp/project-ref)"
+REF="${PROJECT_REF:-$(cat supabase/.temp/project-ref)}"
 
 DATABASE_URL="$(aws secretsmanager get-secret-value --secret-id "$DB_SECRET_ID" \
   --profile "$AWS_PROFILE_NAME" --region "$AWS_REGION_NAME" --query SecretString --output text | cat)"
