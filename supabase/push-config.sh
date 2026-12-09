@@ -21,10 +21,11 @@ TARGET=()
 if [[ "${1:-}" != "" && "${1:-}" != -* ]]; then
   ENV_NAME="$1"
   shift
-  REF="$(python3 -c '
-import sys, tomllib
-remotes = tomllib.load(open("supabase/config.toml", "rb")).get("remotes", {})
-print(remotes.get(sys.argv[1], {}).get("project_id", ""))' "$ENV_NAME")"
+  # awk, not tomllib: macOS ships Python 3.9 (tomllib is 3.11+) and bash 3.2.
+  REF="$(awk -v section="[remotes.$ENV_NAME]" '
+    $0 == section { inside = 1; next }
+    /^\[/ { inside = 0 }
+    inside && $1 == "project_id" { gsub(/"/, "", $3); print $3; exit }' supabase/config.toml)"
   if [[ -z "$REF" ]]; then
     echo "push-config: no [remotes.$ENV_NAME] with a project_id in supabase/config.toml; nothing was pushed." >&2
     exit 1
@@ -55,5 +56,6 @@ if [[ ! "$SUPABASE_SMTP_USER" =~ ^AKIA[A-Z0-9]{16}$ || -z "$SUPABASE_SMTP_PASS" 
 fi
 export SUPABASE_SMTP_USER SUPABASE_SMTP_PASS
 
-supabase config diff "${TARGET[@]}"
-supabase config push "${TARGET[@]}" "$@"
+# ${A[@]+"${A[@]}"}: an empty array under set -u is "unbound" in bash 3.2 (macOS).
+supabase config diff ${TARGET[@]+"${TARGET[@]}"}
+supabase config push ${TARGET[@]+"${TARGET[@]}"} "$@"

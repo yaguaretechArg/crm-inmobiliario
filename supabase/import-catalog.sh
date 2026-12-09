@@ -14,8 +14,10 @@
 set -euo pipefail
 
 ORG="${1:?usage: supabase/import-catalog.sh <org slug> <catalog.json> <photos folder>}"
-CATALOG="$(realpath "${2:?catalog JSON missing}")"
-PHOTOS="$(realpath "${3:?photos folder missing}")"
+# Absolute paths without realpath (missing before macOS 13).
+abspath() { python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$1"; }
+CATALOG="$(abspath "${2:?catalog JSON missing}")"
+PHOTOS="$(abspath "${3:?photos folder missing}")"
 
 AWS_PROFILE_NAME="${AWS_PROFILE_NAME:-yaguaretech}"
 AWS_REGION_NAME="${AWS_REGION_NAME:-sa-east-1}"
@@ -42,6 +44,17 @@ if [[ ! "$DATABASE_URL" =~ ^postgres(ql)?:// ]]; then
 fi
 if [[ ! "$SUPABASE_SECRET_KEY" =~ ^sb_secret_ ]]; then
   echo "import-catalog: no secret key for project $REF (supabase login?); nothing was imported." >&2
+  exit 1
+fi
+# The database and the project must be the same one: PROJECT_REF and DB_SECRET_ID are set apart, and
+# changing only one would write the rows in one project and the photos in the other's Storage.
+DB_REF="$(printf '%s' "$DATABASE_URL" | python3 -c '
+import sys
+from urllib.parse import urlsplit
+user = urlsplit(sys.stdin.read().strip()).username or ""
+print(user.split(".", 1)[1] if user.startswith("postgres.") else "")')"
+if [[ "$DB_REF" != "$REF" ]]; then
+  echo "import-catalog: the secret $DB_SECRET_ID is the database of project '${DB_REF:-?}', not of $REF; nothing was imported." >&2
   exit 1
 fi
 export DATABASE_URL SUPABASE_URL SUPABASE_SECRET_KEY
