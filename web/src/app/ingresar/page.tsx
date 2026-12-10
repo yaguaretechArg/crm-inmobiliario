@@ -10,8 +10,10 @@ import { usePublicBranding } from "@/lib/api/queries";
 import {
   DEMO_AUTH,
   demoUsersFor,
+  requestPasswordReset,
   signInAsDemoUser,
   signInWithEmail,
+  signInWithPassword,
 } from "@/lib/auth";
 import { PlatDrawing } from "@/components/brand/plat-drawing";
 import { cn } from "@/lib/format";
@@ -20,13 +22,18 @@ import { DEFAULT_TITLE, applyBrand } from "@/lib/tenant/theme";
 
 const ROLE: Record<string, string> = { admin: "Admin", agent: "Asesor" };
 
+/** How the person is signing in: with a password, with a link by email, or asking to recover the password. */
+type Mode = "password" | "link" | "forgot";
+
 export default function SignInPage() {
   const router = useRouter();
   const qc = useQueryClient();
   const [slug, setSlug] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
+  const [password, setPassword] = useState("");
+  const [mode, setMode] = useState<Mode>(DEMO_AUTH ? "link" : "password");
+  const [sent, setSent] = useState<"link" | "reset" | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(
@@ -49,12 +56,24 @@ export default function SignInPage() {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const r = await signInWithEmail(email);
+    if (mode === "forgot") {
+      const r = await requestPasswordReset(email);
+      setBusy(false);
+      if (r.ok) setSent("reset");
+      else setError(r.message);
+      return;
+    }
+    const r = mode === "password" ? await signInWithPassword(email, password) : await signInWithEmail(email);
     setBusy(false);
     if (r.kind === "signed_in") enter();
-    else if (r.kind === "link_sent") setSent(true);
+    else if (r.kind === "link_sent") setSent("link");
     else setError(r.message);
   }
+
+  const go = (m: Mode) => {
+    setMode(m);
+    setError(null);
+  };
 
   const demoUsers = demoUsersFor(slug);
 
@@ -133,22 +152,34 @@ export default function SignInPage() {
               <div key="sent" className="anim-fade space-y-2">
                 <h1 className="text-section font-semibold">Revisá tu correo</h1>
                 <p className="text-muted">
-                  Te mandamos un link a{" "}
-                  <strong className="text-text">{email}</strong> para ingresar.
-                  Vence en 1 hora.
+                  {sent === "link" ? (
+                    <>
+                      Te mandamos un link a <strong className="text-text">{email}</strong> para ingresar. Vence en 1 hora.
+                    </>
+                  ) : (
+                    <>
+                      Si <strong className="text-text">{email}</strong> tiene acceso, te mandamos un mail para elegir una contraseña nueva. Vence en 1 hora.
+                    </>
+                  )}
                 </p>
-                <Button variant="ghost" onClick={() => setSent(false)}>
+                <Button variant="ghost" onClick={() => setSent(null)}>
                   Usar otro email
                 </Button>
               </div>
             ) : (
-              <form key="form" onSubmit={submit} className="space-y-4">
+              <form key={mode} onSubmit={submit} className="anim-fade space-y-4">
                 <h1 className="text-title font-semibold tracking-[-0.01em]">
-                  Ingresar{brand ? ` a ${name}` : ""}
+                  {mode === "forgot" ? "Recuperar tu contraseña" : `Ingresar${brand ? ` a ${name}` : ""}`}
                 </h1>
                 <Field
                   label="Email"
-                  hint="Te mandamos un link para entrar, sin contraseña."
+                  hint={
+                    mode === "forgot"
+                      ? "Te mandamos un mail para elegir una contraseña nueva."
+                      : mode === "link"
+                        ? "Te mandamos un link para entrar, sin contraseña."
+                        : undefined
+                  }
                 >
                   <Input
                     type="email"
@@ -159,15 +190,33 @@ export default function SignInPage() {
                     placeholder="nombre@inmobiliaria.com"
                   />
                 </Field>
+                {mode === "password" && (
+                  <Field label="Contraseña">
+                    <Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+                  </Field>
+                )}
                 {error && <ErrorBox>{error}</ErrorBox>}
-                <Button
-                  type="submit"
-                  variant="primary"
-                  className="press w-full"
-                  disabled={busy}
-                >
-                  {busy ? "Enviando…" : "Enviarme el link"}
+                <Button type="submit" variant="primary" className="press w-full" disabled={busy}>
+                  {busy ? "Enviando…" : mode === "password" ? "Ingresar" : mode === "forgot" ? "Enviarme el mail" : "Enviarme el link"}
                 </Button>
+                {!DEMO_AUTH && (
+                  <div className="flex flex-col gap-1 text-small">
+                    {mode === "password" && (
+                      <button type="button" className="text-left text-brand-text hover:underline" onClick={() => go("forgot")}>
+                        ¿Olvidaste tu contraseña?
+                      </button>
+                    )}
+                    {mode === "password" ? (
+                      <button type="button" className="text-left text-muted hover:underline" onClick={() => go("link")}>
+                        Primera vez o sin contraseña: entrar con un link por mail
+                      </button>
+                    ) : (
+                      <button type="button" className="text-left text-muted hover:underline" onClick={() => go("password")}>
+                        Volver a ingresar con contraseña
+                      </button>
+                    )}
+                  </div>
+                )}
               </form>
             )}
           </div>

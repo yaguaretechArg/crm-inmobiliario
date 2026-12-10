@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Card, EmptyState, Spinner } from "@/components/ui";
-import { DEMO_AUTH } from "@/lib/auth";
+import { DEMO_AUTH, passwordState } from "@/lib/auth";
 import { supabase } from "@/lib/auth/supabase";
 
 /** Supabase puts these in the fragment when the link cannot be used. */
@@ -33,7 +33,10 @@ export default function AuthCallback() {
       .then(({ data }) => {
         if (data.session) {
           qc.clear();
-          router.replace("/leads");
+          // Whoever has no password yet creates one before using the app.
+          passwordState()
+            .catch(() => "set" as const)
+            .then((s) => router.replace(s === "needed" ? "/crear-contrasena" : "/leads"));
         } else setFailed(err === "otp_expired" ? "expired" : "other");
       })
       .catch(() => setFailed("other"));

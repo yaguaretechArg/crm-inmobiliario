@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useDeferredValue, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useDeferredValue } from "react";
 
 import { Button, Card, EmptyState, ErrorBox, Input, PageHeader, Pill, Spinner } from "@/components/ui";
 import { Icon } from "@/components/ui/icon";
@@ -10,11 +11,30 @@ import { ago } from "@/lib/format";
 
 const PAGE_SIZE = 25;
 
-export default function ClientsPage() {
-  const [q, setQ] = useState("");
+/** The search and the page live in the URL, so "back" from a client returns to the same place. */
+function ClientsPage() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const q = params.get("q") ?? "";
+  const page = Math.max(0, (Number(params.get("pagina")) || 1) - 1);
+  const setView = (next: { q?: string; page?: number }) => {
+    const p = new URLSearchParams();
+    const nq = next.q ?? q;
+    const np = next.page ?? page;
+    if (nq) p.set("q", nq);
+    if (np > 0) p.set("pagina", String(np + 1));
+    const qs = p.toString();
+    router.replace(`${pathname}${qs ? `?${qs}` : ""}`, { scroll: false });
+  };
+  const goTo = (n: number) => {
+    setView({ page: n });
+    // The buttons are below the list: bring the new page into view from its first row.
+    window.scrollTo({ top: 0 });
+  };
+
   const deferred = useDeferredValue(q.trim());
   const clients = useClients(deferred);
-  const [page, setPage] = useState(0);
   const rows = clients.data ?? [];
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   // Keep the page in range when a search narrows the list.
@@ -27,10 +47,7 @@ export default function ClientsPage() {
 
       <div className="relative max-w-md">
         <Icon name="search" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
-        <Input aria-label="Buscar clientes" placeholder="Buscar por nombre, teléfono o email" className="pl-8" value={q} onChange={(e) => {
-            setQ(e.target.value);
-            setPage(0);
-          }} />
+        <Input aria-label="Buscar clientes" placeholder="Buscar por nombre, teléfono o email" className="pl-8" value={q} onChange={(e) => setView({ q: e.target.value, page: 0 })} />
       </div>
 
       {clients.error ? (
@@ -99,10 +116,10 @@ export default function ClientsPage() {
                 {current * PAGE_SIZE + 1}–{Math.min((current + 1) * PAGE_SIZE, rows.length)} de {rows.length} clientes
               </span>
               <span className="flex gap-2">
-                <Button variant="secondary" disabled={current === 0} onClick={() => setPage(current - 1)}>
+                <Button variant="secondary" disabled={current === 0} onClick={() => goTo(current - 1)}>
                   Anterior
                 </Button>
-                <Button variant="secondary" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>
+                <Button variant="secondary" disabled={current >= pages - 1} onClick={() => goTo(current + 1)}>
                   Siguiente
                 </Button>
               </span>
@@ -111,5 +128,13 @@ export default function ClientsPage() {
         </>
       )}
     </div>
+  );
+}
+
+export default function Page() {
+  return (
+    <Suspense fallback={<Spinner />}>
+      <ClientsPage />
+    </Suspense>
   );
 }

@@ -7,8 +7,13 @@ import { signInErrorMessage } from "./index";
 const signInWithOtp = vi.fn();
 const signOut = vi.fn();
 const getSession = vi.fn();
+const signInWithPasswordMock = vi.fn();
+const updateUser = vi.fn();
+const resetPasswordForEmail = vi.fn();
 vi.mock("@supabase/supabase-js", () => ({
-  createClient: vi.fn(() => ({ auth: { signInWithOtp, signOut, getSession } })),
+  createClient: vi.fn(() => ({
+    auth: { signInWithOtp, signOut, getSession, signInWithPassword: signInWithPasswordMock, updateUser, resetPasswordForEmail },
+  })),
 }));
 
 async function loadWithSupabase() {
@@ -23,6 +28,9 @@ beforeEach(() => {
   signInWithOtp.mockReset();
   signOut.mockReset();
   getSession.mockReset();
+  signInWithPasswordMock.mockReset();
+  updateUser.mockReset();
+  resetPasswordForEmail.mockReset();
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -101,5 +109,84 @@ describe("signInErrorMessage", () => {
     expect(signInErrorMessage({ code: "over_email_send_rate_limit", status: 429 })).toContain("Esperá un minuto");
     expect(signInErrorMessage({ code: "email_address_invalid" })).toBe("Revisá el email.");
     expect(signInErrorMessage({ code: "unexpected_failure", status: 500, message: "boom" })).not.toContain("boom");
+  });
+});
+
+describe("contraseña", () => {
+  it("revisa la contraseña nueva antes de mandarla", async () => {
+    const { auth } = await loadWithSupabase();
+    expect(auth.checkNewPassword("corta", "corta")).toContain("al menos 8");
+    expect(auth.checkNewPassword("una-clave-larga", "otra-clave-larga")).toContain("no coinciden");
+    expect(auth.checkNewPassword("una-clave-larga", "una-clave-larga")).toBeNull();
+  });
+
+  it("entra con email y contraseña, con el email normalizado", async () => {
+    signInWithPasswordMock.mockResolvedValue({ error: null });
+    const { auth } = await loadWithSupabase();
+    expect(await auth.signInWithPassword("  Laura@Solari.com ", "una-clave-larga")).toEqual({ kind: "signed_in" });
+    expect(signInWithPasswordMock).toHaveBeenCalledWith({ email: "laura@solari.com", password: "una-clave-larga" });
+  });
+
+  it("una contraseña incorrecta o un email desconocido dan el mismo mensaje", async () => {
+    signInWithPasswordMock.mockResolvedValue({ error: { code: "invalid_credentials", status: 400, message: "Invalid login credentials" } });
+    const { auth } = await loadWithSupabase();
+    const r = await auth.signInWithPassword("laura@solari.com", "mala");
+    expect(r).toEqual({ kind: "error", message: "Email o contraseña incorrectos." });
+    expect(auth.passwordSignInErrorMessage({ status: 429 })).toContain("Demasiados intentos");
+  });
+
+  it("sin conexión muestra un error en español, no una excepción", async () => {
+    signInWithPasswordMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    const { auth } = await loadWithSupabase();
+    expect(await auth.signInWithPassword("laura@solari.com", "una-clave-larga")).toEqual({ kind: "error", message: expect.stringContaining("conectarnos") });
+  });
+
+  it("pide crear la contraseña solo a quien todavía no la tiene", async () => {
+    const { auth } = await loadWithSupabase();
+    getSession.mockResolvedValue({ data: { session: null } });
+    expect(await auth.passwordState()).toBe("no_session");
+    getSession.mockResolvedValue({ data: { session: { user: { user_metadata: {} } } } });
+    expect(await auth.passwordState()).toBe("needed");
+    getSession.mockResolvedValue({ data: { session: { user: { user_metadata: { has_password: true } } } } });
+    expect(await auth.passwordState()).toBe("set");
+  });
+
+  it("guarda la contraseña y deja marcado que ya la tiene", async () => {
+    updateUser.mockResolvedValue({ error: null });
+    const { auth } = await loadWithSupabase();
+    expect(await auth.savePassword("una-clave-larga")).toEqual({ ok: true });
+    expect(updateUser).toHaveBeenCalledWith({ password: "una-clave-larga", data: { has_password: true } });
+  });
+
+  it("traduce los errores al guardar", async () => {
+    updateUser.mockResolvedValue({ error: { code: "weak_password", status: 422 } });
+    const { auth } = await loadWithSupabase();
+    expect(await auth.savePassword("12345678")).toEqual({ ok: false, message: expect.stringContaining("fácil de adivinar") });
+    expect(auth.savePasswordErrorMessage({ code: "same_password" })).toContain("distinta");
+    expect(auth.savePasswordErrorMessage({ status: 401 })).toContain("sesión venció");
+  });
+
+  it("el pedido de restablecer responde igual exista o no el email, y vuelve a /restablecer-contrasena", async () => {
+    const { auth } = await loadWithSupabase();
+    resetPasswordForEmail.mockResolvedValue({ error: null });
+    expect(await auth.requestPasswordReset("Laura@Solari.com")).toEqual({ ok: true });
+    expect(resetPasswordForEmail).toHaveBeenCalledWith("laura@solari.com", { redirectTo: "https://solari.yaguaretech.net/restablecer-contrasena" });
+    resetPasswordForEmail.mockResolvedValue({ error: { code: "user_not_found", status: 400 } });
+    expect(await auth.requestPasswordReset("nadie@otra.com")).toEqual({ ok: true });
+    resetPasswordForEmail.mockResolvedValue({ error: { code: "over_email_send_rate_limit", status: 429 } });
+    expect(await auth.requestPasswordReset("laura@solari.com")).toEqual({ ok: false, message: expect.stringContaining("varios mails") });
+  });
+
+  it("en modo demo entra por el email y no pide ni guarda nada en Supabase", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
+    vi.resetModules();
+    const auth = await import("./index");
+    expect(await auth.signInWithPassword("carlos@solari.demo", "lo-que-sea")).toEqual({ kind: "signed_in" });
+    expect((await auth.signInWithPassword("nadie@otra.com", "x")).kind).toBe("error");
+    expect(await auth.passwordState()).toBe("demo");
+    expect(await auth.savePassword("una-clave-larga")).toEqual({ ok: true });
+    expect(await auth.requestPasswordReset("carlos@solari.demo")).toEqual({ ok: true });
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(resetPasswordForEmail).not.toHaveBeenCalled();
   });
 });
