@@ -142,6 +142,11 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           <M.Portal>
             <M.Content side="top" align="start" sideOffset={6} className="menu-in z-50 min-w-[200px] rounded-control border border-border bg-surface p-1 shadow-lg">
               <div className="px-2 py-1.5 text-small text-muted">{me.user.email}</div>
+              {!DEMO_AUTH && (
+                <M.Item onSelect={() => router.push("/crear-contrasena")} className="flex cursor-pointer items-center gap-2 rounded-[5px] px-2 py-1.5 text-[13.5px] outline-none data-[highlighted]:bg-active">
+                  <Icon name="lock" /> Cambiar contraseña
+                </M.Item>
+              )}
               <M.Item onSelect={logout} className="flex cursor-pointer items-center gap-2 rounded-[5px] px-2 py-1.5 text-[13.5px] outline-none data-[highlighted]:bg-active">
                 <Icon name="logout" /> {DEMO_AUTH ? "Salir (cambiar de usuario)" : "Salir"}
               </M.Item>

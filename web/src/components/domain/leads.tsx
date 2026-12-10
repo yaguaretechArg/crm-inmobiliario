@@ -109,6 +109,7 @@ export function LeadFiltersBar({
   agents,
   developments,
   showStage,
+  meId,
 }: {
   value: LeadFilters;
   onChange: (f: LeadFilters) => void;
@@ -116,6 +117,8 @@ export function LeadFiltersBar({
   agents: Agent[];
   developments: Development[];
   showStage: boolean;
+  /** The signed-in user's id; enables the "Mis leads" shortcut. */
+  meId?: string;
 }) {
   const set = (patch: Partial<LeadFilters>) => onChange({ ...value, ...patch });
   return (
@@ -124,6 +127,19 @@ export function LeadFiltersBar({
         <Icon name="search" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
         <Input aria-label="Buscar por nombre o teléfono" placeholder="Buscar por nombre o teléfono" className="pl-8" value={value.q ?? ""} onChange={(e) => set({ q: e.target.value || undefined })} />
       </div>
+      {meId && (
+        <button
+          type="button"
+          aria-pressed={value.agent_id === meId}
+          onClick={() => set({ agent_id: value.agent_id === meId ? undefined : meId })}
+          className={cn(
+            "h-[var(--control-height)] rounded-control border px-3 text-[13.5px] font-medium transition-colors",
+            value.agent_id === meId ? "border-brand bg-brand text-brand-ink" : "border-control bg-surface text-muted hover:bg-raised",
+          )}
+        >
+          Mis leads
+        </button>
+      )}
       {showStage && (
         <Select aria-label="Etapa" className="w-full sm:w-auto" value={value.stage_id ?? ""} onChange={(e) => set({ stage_id: e.target.value || undefined })}>
           <option value="">Etapa: todas</option>

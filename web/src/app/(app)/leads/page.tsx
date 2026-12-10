@@ -75,7 +75,7 @@ function LeadsPage() {
         }
       />
 
-      <LeadFiltersBar value={filters} onChange={setFilters} stages={stages.data ?? []} agents={filterAgents(agents.data ?? [], leads.data ?? [])} developments={developments.data ?? []} showStage={view === "list"} />
+      <LeadFiltersBar value={filters} onChange={setFilters} stages={stages.data ?? []} agents={filterAgents(agents.data ?? [], leads.data ?? [])} developments={developments.data ?? []} showStage={view === "list"} meId={me.data?.user.id} />
 
       {leads.error ? (
         <ErrorBox>{errorText(leads.error)}</ErrorBox>

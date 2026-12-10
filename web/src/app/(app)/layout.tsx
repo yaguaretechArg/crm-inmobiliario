@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import { Button, Card, EmptyState, ErrorBox, Spinner } from "@/components/ui";
 import { errorText, isCode, isStatus, useMe } from "@/lib/api/queries";
-import { signOut } from "@/lib/auth";
+import { passwordState, signOut } from "@/lib/auth";
 import { getAccessToken } from "@/lib/auth/session";
 import { applyBrand } from "@/lib/tenant/theme";
 
@@ -32,6 +32,14 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   }, [router]);
 
   const me = useMe(hasToken === true);
+
+  // A session without a password (first link, invitation) goes through "Creá tu contraseña" first.
+  useEffect(() => {
+    if (hasToken !== true) return;
+    passwordState()
+      .then((s) => s === "needed" && router.replace("/crear-contrasena"))
+      .catch(() => {});
+  }, [hasToken, router]);
 
   useEffect(() => {
     if (me.error && isStatus(me.error, 401)) signOut().finally(() => router.replace("/ingresar"));
