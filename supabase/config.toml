@@ -10,15 +10,23 @@ major_version = 17
 [auth]
 enabled = true
 site_url = "http://localhost:3000"
-# Where the magic link may come back to: dev server and a local static build.
+# Where Auth may send people back: the magic link (/auth/callback) and the password reset
+# (/restablecer-contrasena), on the dev server and a local static build.
 additional_redirect_urls = [
   "http://localhost:3000/auth/callback",
+  "http://localhost:3000/restablecer-contrasena",
   "http://localhost:3000/crm-inmobiliario/auth/callback/",
+  "http://localhost:3000/crm-inmobiliario/restablecer-contrasena/",
 ]
 jwt_expiry = 3600
 # Closed sign-ups: users are created by the onboarding (invite + app.add_member), never by
 # asking for a link. The front also sends shouldCreateUser: false.
 enable_signup = false
+# The first entry is by the invitation link; after that a user may save a password and sign in with
+# email + password (sign-ups stay closed: only existing users have one). Users are 40 to 65: long
+# rather than complex, no symbols required.
+minimum_password_length = 10
+password_requirements = "letters_digits"
 
 [auth.email]
 # The email provider itself (magic link). Sign-ups stay closed by [auth] enable_signup.
@@ -26,6 +34,9 @@ enabled = true
 enable_confirmations = false
 # The link lasts one hour (the login screen says so).
 otp_expiry = 3600
+# Changing the password asks for a recent sign-in or a code sent by email (supabase.auth.reauthenticate):
+# a stolen session alone cannot set a password and keep the account after the session ends.
+secure_password_change = true
 
 # Auth emails in Spanish, neutral (one template for every organization: no client brand).
 [auth.email.template.magic_link]
@@ -35,6 +46,16 @@ content_path = "./supabase/templates/magic_link.html"
 [auth.email.template.invite]
 subject = "Te dieron acceso al sistema de tu inmobiliaria"
 content_path = "./supabase/templates/invite.html"
+
+[auth.email.template.recovery]
+subject = "Restablecé tu contraseña"
+content_path = "./supabase/templates/recovery.html"
+
+# The code asked before a password is set or changed in a session older than 24 hours
+# (secure_password_change); without it Supabase sends its own email, in English.
+[auth.email.template.reauthentication]
+subject = "Tu código de verificación"
+content_path = "./supabase/templates/reauthentication.html"
 
 # Adds org_id and org_role to the JWT (supabase/migrations/20261202000100_tenancy.sql).
 [auth.hook.custom_access_token]
@@ -54,10 +75,13 @@ enabled = false
 site_url = "https://solari.yaguaretech.net"
 # Exact URLs, one per organization: yaguaretech.net also hosts other sites (landing, other projects,
 # email tracking), and a magic link hands its tokens to whichever host it returns to. The onboarding
-# of a new agency adds its line here and runs supabase/push-config.sh (no deploy).
+# of a new agency adds its two lines here (/auth/callback and /restablecer-contrasena) and runs
+# supabase/push-config.sh (no deploy).
 additional_redirect_urls = [
   "https://solari.yaguaretech.net/auth/callback",
+  "https://solari.yaguaretech.net/restablecer-contrasena",
   "http://localhost:3000/auth/callback",
+  "http://localhost:3000/restablecer-contrasena",
 ]
 
 # Auth emails through Amazon SES (sa-east-1, domain yaguaretech.net already verified with DKIM).
@@ -85,6 +109,7 @@ enabled = false
 site_url = "http://localhost:3000"
 additional_redirect_urls = [
   "http://localhost:3000/auth/callback",
+  "http://localhost:3000/restablecer-contrasena",
 ]
 
 [remotes.pruebas.auth.email.smtp]
