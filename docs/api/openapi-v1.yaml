@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM inmobiliario — API v1
-  version: 0.3.1
+  version: 0.3.2
   description: |
     Contrato entre el front (Next.js) y la API (FastAPI en Lambda).
 
@@ -551,8 +551,8 @@ components:
       required: [type_id]
       properties:
         type_id: { type: string }
-        body: { type: [string, "null"], description: "Texto libre; obligatorio en tipos con fields = none" }
-        details: { type: object, additionalProperties: true, description: "Según `fields` del tipo" }
+        body: { type: [string, "null"], maxLength: 5000, description: "Texto libre; obligatorio en tipos con fields = none" }
+        details: { type: object, additionalProperties: true, description: "Según `fields` del tipo (hasta 4 KB)" }
         occurred_at: { type: [string, "null"], format: date-time, description: "Cuándo pasó; por defecto, ahora. No puede ser futuro." }
 
     Interaction:

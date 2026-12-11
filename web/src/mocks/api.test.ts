@@ -297,6 +297,7 @@ describe("validación de textos y del inmueble", () => {
       return r.data.title;
     };
     expect(await title("POST", "/clients", { name: "Ana\u0000", phone: "+595 974 000 001" })).toBe("Nombre: tiene un carácter inválido");
+    expect(await title("POST", "/clients", { name: "Ana\ud800", phone: "+595 974 000 008" })).toBe("Nombre: tiene un carácter inválido");
     // The limit counts characters (code points), like the API: 200 emoji fit, 201 don't.
     expect((await call(SOLARI_AGENT, "POST", "/clients", { name: "\u{1F600}".repeat(200), phone: "+595 974 000 006" })).status).toBe(201);
     expect(await title("POST", "/clients", { name: "\u{1F600}".repeat(201), phone: "+595 974 000 007" })).toBe("Nombre: hasta 200 caracteres");
@@ -403,6 +404,24 @@ describe("interacciones", () => {
     expect(ok.data.details).toEqual({ amount: 45000, currency: "USD" });
     const future = new Date(Date.now() + 86_400_000).toISOString();
     expect((await post({ type_id: await typeId(SOLARI_AGENT, "nota"), body: "x", occurred_at: future })).status).toBe(422);
+  });
+
+  it("rechaza con 422 el texto y los detalles que la API no puede guardar, con los mismos mensajes", async () => {
+    const lead = await leadOf(SOLARI_AGENT);
+    const nota = await typeId(SOLARI_AGENT, "nota");
+    const title = async (b: object) => {
+      const r = await call<{ title: string; code: string }>(SOLARI_AGENT, "POST", `/leads/${lead.id}/interactions`, { type_id: nota, ...b });
+      expect([r.status, r.data.code]).toEqual([422, "invalid"]);
+      return r.data.title;
+    };
+    expect(await title({ body: "x".repeat(5001) })).toBe("Texto: hasta 5000 caracteres");
+    expect(await title({ body: "Llamé\u0000" })).toBe("Texto: tiene un carácter inválido");
+    expect(await title({ body: "Llam\ud800" })).toBe("Texto: tiene un carácter inválido"); // a lone surrogate
+    expect(await title({ body: "x", details: { plan_name: "\udfff" } })).toBe("Los datos tienen un carácter inválido");
+    expect(await title({ body: "x", details: { notes: "y".repeat(5000) } })).toBe("Los datos de la interacción son demasiado largos");
+    expect(await title({ body: "x", details: ["no", "es", "objeto"] })).toBe("Revisá los datos de la interacción");
+    // A well-formed pair (an emoji) is fine.
+    expect((await call(SOLARI_AGENT, "POST", `/leads/${lead.id}/interactions`, { type_id: nota, body: "\u{1F600}".repeat(5000) })).status).toBe(201);
   });
 
   it("cambiar la etapa deja registro con la etapa anterior y la nueva", async () => {

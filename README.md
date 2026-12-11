@@ -6,7 +6,7 @@ Yaguaretech y cada inmobiliaria es una organización. Solari Bienes Raíces es l
 | Carpeta | Qué hay |
 |---|---|
 | `web/` | Front en Next.js 15 (App Router, React 19, Tailwind 4, React Query). Hosting en AWS Amplify. |
-| `api/` | API en FastAPI sobre AWS Lambda: sesión, clientes, leads, catálogo y el módulo Aguavista (19 de las 23 operaciones del contrato; faltan las interacciones). Ver `api/README.md`. |
+| `api/` | API en FastAPI sobre AWS Lambda: sesión, clientes, leads, interacciones, catálogo y el módulo Aguavista (las 23 operaciones del contrato). Ver `api/README.md`. |
 | `backup/` | Backup diario de los datos de la base a S3 (Lambda con `pg_dump`), con alertas y el script para restaurar. Ver `backup/README.md`. |
 | `supabase/` | Esquema, migraciones, RLS y tests (ver `supabase/README.md`). |
 | `docs/api/openapi-v1.yaml` | **Contrato** entre front y API. Fuente de verdad de rutas, datos y errores. |

@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import errors
 from .auth import JwksVerifier, TokenVerifier
 from .db import Database
-from .routes import aguavista, catalog, clients, leads, organizations, session
+from .routes import aguavista, catalog, clients, interactions, leads, organizations, session
 from .settings import Settings, get_settings
 
 PREFIX = "/api/v1"
@@ -28,7 +28,7 @@ def create_app(
 
     app = FastAPI(
         title="CRM inmobiliario — API v1",
-        version="0.3.1",
+        version="0.3.2",
         lifespan=lifespan,
         # The contract lives in the repo; production does not publish the route list.
         openapi_url=PREFIX + "/openapi.json" if settings.expose_docs else None,
@@ -54,6 +54,7 @@ def create_app(
     app.include_router(leads.router, prefix=PREFIX)
     app.include_router(catalog.router, prefix=PREFIX)
     app.include_router(aguavista.router, prefix=PREFIX)
+    app.include_router(interactions.router, prefix=PREFIX)
 
     @app.get("/health", include_in_schema=False)
     def health() -> dict[str, str]:
