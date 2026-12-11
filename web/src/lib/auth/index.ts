@@ -67,11 +67,12 @@ export function demoUsersFor(orgSlug: string | null) {
 // ───────── password ─────────
 
 /** Shortest password the screens accept. Supabase Auth enforces the project's own rules on top (config.toml). */
-export const PASSWORD_MIN = 8;
+export const PASSWORD_MIN = 10;
 
 /** What to tell the user about a new password before sending it, or null when it is fine. */
 export function checkNewPassword(password: string, confirm: string): string | null {
   if (password.length < PASSWORD_MIN) return `La contraseña tiene que tener al menos ${PASSWORD_MIN} caracteres.`;
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return "La contraseña tiene que combinar letras y números.";
   if (password !== confirm) return "Las dos contraseñas no coinciden.";
   return null;
 }
