@@ -82,13 +82,19 @@ class TestDevelopments:
         names = [d["name"] for d in _get(client, mint(AGENT_A), "developments")]
         assert names == sorted(names, key=str.lower)
 
-    def test_search_by_name_or_city_and_filter_by_city(self, client: TestClient, mint: Mint, catalog: str) -> None:
+    def test_search_by_name_or_city_and_filter_by_city(
+        self, client: TestClient, mint: Mint, catalog: str, crm: dict[str, str]
+    ) -> None:
         token = mint(ADMIN_A)
         assert [d["id"] for d in _get(client, token, "developments", q="zeta")] == [ZETA]
         assert [d["id"] for d in _get(client, token, "developments", q="HOHENAU")] == [ZETA]
+        # Case and accents are ignored in the free text ("Barrio Río", "Encarnación").
+        for q in ("rio", "RÍO", "encarnacion"):
+            assert crm["dev_a"] in [d["id"] for d in _get(client, token, "developments", q=q)], q
         assert [d["id"] for d in _get(client, token, "developments", city="Hohenau")] == [ZETA]
         assert _get(client, token, "developments", city="hohenau") == []  # the city filter is exact
         assert _get(client, token, "developments", q="%") == []
+        assert _get(client, token, "developments", q="\uff3f") == []  # full-width low line folds to "_", still literal
         nul = client.get("/api/v1/developments", params={"q": "ze\u0000"}, headers=auth(token))
         assert assert_problem(nul, 422, "invalid")["title"] == "Búsqueda: tiene un carácter inválido"
 
@@ -133,6 +139,7 @@ class TestUnits:
         assert [u["id"] for u in _get(client, token, "units", development_id=ZETA, operation="alquiler")] == [Z3]
         assert [u["id"] for u in _get(client, token, "units", q="frente al lago")] == [Z1]
         assert [u["id"] for u in _get(client, token, "units", q="z-2")] == [Z2]
+        assert [u["id"] for u in _get(client, token, "units", q="FRENTE AL LÁGO")] == [Z1]  # case and accents
         assert _get(client, token, "units", development_id="dev-42") == []  # not an id: matches nothing
         assert _get(client, token, "units", development_id="") == []  # present but empty: not an id either
         assert _get(client, token, "units", q="_") == []

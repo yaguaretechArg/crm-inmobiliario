@@ -52,9 +52,31 @@ class TestList:
         assert [c["id"] for c in _list(client, token, q="PAZ.TEST")] == [crm["lucia"]]
         assert [c["id"] for c in _list(client, token, q="555-101")] == [crm["marcos"]]
 
+    @pytest.mark.parametrize("q", ["lucia paz", "LUCIA PAZ", "Lucía Paz", "lúcia páz", "PÁZ.TEST"])
+    def test_the_search_ignores_case_and_accents_on_both_sides(
+        self, client: TestClient, mint: Mint, crm: dict[str, str], q: str
+    ) -> None:
+        # Stored "Lucía Paz" / "lucia@paz.test" ("lucia paz" is only in the name): an accent in the
+        # data or in the query is the same letter.
+        assert [c["id"] for c in _list(client, mint(ADMIN_A), q=q)] == [crm["lucia"]]
+
+    def test_the_search_folds_n_tilde_and_diaeresis(self, client: TestClient, mint: Mint) -> None:
+        token = mint(ADMIN_A)
+        r = client.post(
+            "/api/v1/clients", json={"name": "Ñandutí Güemes", "phone": "+595 977 000 001"}, headers=auth(token)
+        )
+        assert r.status_code == 201, r.text
+        for q in ("nanduti", "ÑANDU", "guemes", "Güe"):
+            assert [c["id"] for c in _list(client, token, q=q)] == [r.json()["id"]], q
+
     def test_wildcards_in_the_search_are_taken_literally(self, client: TestClient, mint: Mint) -> None:
         assert _list(client, mint(ADMIN_A), q="%") == []
         assert _list(client, mint(ADMIN_A), q="_") == []
+        assert _list(client, mint(ADMIN_A), q="luc_a") == []
+        assert _list(client, mint(ADMIN_A), q="lucía%") == []
+        # unaccent turns the full-width forms into "%", "_" and "\\": still literal after folding.
+        for q in ("\uff05", "\uff3f", "luc\uff3fa", "\uff3c", "a\uff3c"):
+            assert _list(client, mint(ADMIN_A), q=q) == [], ascii(q)
 
     def test_exact_phone_lookup_finds_the_duplicate_in_the_organization_only(
         self, client: TestClient, mint: Mint, crm: dict[str, str]

@@ -117,6 +117,11 @@ select t.ok(app.normalize_phone('+54 9 376 400 0001', '595') = '5493764000001', 
 select t.ok(app.normalize_phone('0376 15 400 0001', '54') = '0376154000001' and app.normalize_phone('0982 000 222', null) = '0982000222'
             and app.normalize_phone('+595 0982 000 222', '54') = '5950982000222',
   'other countries and agencies without a country keep the digits');
+select t.ok(app.fold('Lucía BENÍTEZ') = 'lucia benitez' and app.fold('Ñandutí Güemes') = 'nanduti guemes',
+  'free-text search folds case, accents, ñ and ü');
+select t.ok(app.fold_pattern('Lucía 10%_a\b') = '%lucia 10\%\_a\\b%'
+            and app.fold_pattern(U&'\FF05\FF3F\FF3C') = '%\%\_\\%',
+  'the search pattern escapes the wildcards after folding, also the full-width ones unaccent turns into them');
 select t.ok((select phone_country from organizations where id = current_setting('t.org_a')::uuid) = '595'
             and (select phone_country from organizations where id = current_setting('t.org_b')::uuid) is null,
   'onboarding stores the country; the old 3-argument call still works');
@@ -133,6 +138,8 @@ set role anon;
 select set_config('request.jwt.claims', '', false);
 select t.ok((select branding ->> 'display_name' from public.organization_branding('ALFA')) = 'Alfa', 'login screen reads the brand by slug without session');
 select t.throws('select * from clients', '42501', 'anon cannot read clients');
+select t.throws($$ select app.fold('x') $$, '42501', 'anon cannot call the search folding');
+select t.throws($$ select app.fold_pattern('x') $$, '42501', 'anon cannot build a search pattern');
 reset role;
 
 -- ───────── agent of A ─────────

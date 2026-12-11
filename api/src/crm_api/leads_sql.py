@@ -68,7 +68,7 @@ def as_uuid(value: str | None) -> uuid.UUID | None:
 
 
 def like_pattern(text: str) -> str:
-    """`%text%` for ILIKE, with the wildcards the user typed taken literally (escape character: backslash)."""
+    """`%text%` for LIKE, with the wildcards the user typed taken literally (escape character: backslash)."""
     escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
 
@@ -81,6 +81,14 @@ def phone_fragment(text: str) -> str:
     """The digits of a free-text search, for a substring match on phone_normalized (E.164 without
     "+"). Leading zeros are dropped: a local "0982 000" is stored as 595982000…. Empty: no match."""
     return digits(text).lstrip("0")
+
+
+def folded_match(column: str) -> sql.Composable:
+    """`column` contains the search text, ignoring case and accents (migration 20261210000100).
+    The parameter is the user's text as typed: app.fold_pattern folds it and only then escapes the
+    wildcards (folding turns the full-width percent sign U+FF05 into "%")."""
+    table, name = column.split(".")
+    return sql.SQL("app.fold({}) like app.fold_pattern(%s)").format(sql.Identifier(table, name))
 
 
 def query_text(value: str | None, name: str, label: str, limit: int) -> str | None:

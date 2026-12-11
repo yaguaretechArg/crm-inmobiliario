@@ -10,7 +10,7 @@ from ..auth import Caller, get_caller
 from ..db import Conn, Database
 from ..errors import ApiProblem, not_found
 from ..leads_sql import SELECT as LEAD_SELECT
-from ..leads_sql import as_uuid, digits, like_pattern, phone_fragment, query_text, to_lead
+from ..leads_sql import as_uuid, digits, folded_match, like_pattern, phone_fragment, query_text, to_lead
 from ..schemas import MAX_PHONE, MAX_SEARCH, Client, ClientDetail, ClientInput, ClientPatch, ClientSummary
 
 router = APIRouter(tags=["clientes"])
@@ -85,8 +85,8 @@ def list_clients(
         where.append(sql.SQL("c.phone_normalized = app.normalize_org_phone(%s)"))
         params.append(exact)
     if text:
-        cond = [sql.SQL("c.name ilike %s"), sql.SQL("c.email ilike %s")]
-        params += [like_pattern(text), like_pattern(text)]
+        cond = [folded_match("c.name"), folded_match("c.email")]
+        params += [text, text]
         if phone_fragment(text):
             cond.append(sql.SQL("c.phone_normalized like %s"))
             params.append(like_pattern(phone_fragment(text)))

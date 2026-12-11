@@ -287,6 +287,23 @@ describe("filtros de leads", () => {
     const q = (await call<Lead[]>(SOLARI_ADMIN, "GET", "/leads?q=benítez")).data;
     expect(q.map((l) => l.client.name)).toContain("Marcos Benítez");
   });
+
+  it("la búsqueda libre ignora mayúsculas y tildes, como la API", async () => {
+    const names = async (path: string) => (await call<{ name: string }[]>(SOLARI_ADMIN, "GET", path)).data.map((c) => c.name);
+    for (const q of ["lucia fernandez", "LUCIA FERNANDEZ", "Lucía Fernández", "lúcia fernández"]) {
+      expect(await names(`/clients?q=${encodeURIComponent(q)}`)).toEqual(["Lucía Fernández"]);
+    }
+    const leads = (await call<Lead[]>(SOLARI_ADMIN, "GET", "/leads?q=BENITEZ")).data;
+    expect(leads.map((l) => l.client.name)).toContain("Marcos Benítez");
+    expect(await names("/developments?q=asuncion")).toContain("SOHO FLATS");
+    const units = async (q: string) => (await call<{ id: string }[]>(SOLARI_ADMIN, "GET", `/units?q=${encodeURIComponent(q)}`)).data.map((u) => u.id);
+    const accented = await units("Encarnación");
+    expect(accented.length).toBeGreaterThan(0);
+    expect(await units("encarnacion")).toEqual(accented);
+    // Wildcards are literal: an underscore is not "any letter".
+    expect(await names("/clients?q=luc_a")).toEqual([]);
+    for (const q of ["\uff05", "\uff3f", "luc\uff3fa"]) expect(await names(`/clients?q=${encodeURIComponent(q)}`)).toEqual([]);
+  });
 });
 
 describe("validación de textos y del inmueble", () => {
