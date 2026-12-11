@@ -1,7 +1,8 @@
 # API (FastAPI en AWS Lambda)
 
-Servicio en Python (FastAPI) sobre el contrato `../docs/api/openapi-v1.yaml`. Hoy sirve la base
-(JWT de Supabase, contexto de organización, transacción por pedido, errores) y estas operaciones:
+Servicio en Python (FastAPI) sobre el contrato `../docs/api/openapi-v1.yaml`. Sirve la base
+(JWT de Supabase, contexto de organización, transacción por pedido, errores) y las 23 operaciones
+del contrato:
 
 | Operación | Ruta |
 |---|---|
@@ -14,10 +15,13 @@ Servicio en Python (FastAPI) sobre el contrato `../docs/api/openapi-v1.yaml`. Ho
 | `getLead`, `updateLead` | `GET`, `PATCH /api/v1/leads/{lead_id}` |
 | `listDevelopments`, `getDevelopment` | `GET /api/v1/developments` (`q`, `city`), `GET /api/v1/developments/{development_id}` |
 | `listUnits`, `getUnit` | `GET /api/v1/units` (filtros), `GET /api/v1/units/{unit_id}` |
+| `listInteractionTypes` | `GET /api/v1/interaction-types` |
+| `listLeadInteractions`, `createInteraction` | `GET`, `POST /api/v1/leads/{lead_id}/interactions` |
+| `listClientInteractions` | `GET /api/v1/clients/{client_id}/interactions` (todos sus leads, con `lead_label`) |
 | `listAguavistaLots`, `updateAguavistaLot`, `getAguavistaPlan` | `GET /api/v1/modules/aguavista/lots`, `PATCH …/lots/{unit_id}`, `GET …/plan` (módulo `aguavista`: 404 si está apagado) |
 | (deploy) | `GET /health`, fuera del contrato |
 
-El resto del contrato llega con sus tareas; mientras tanto el front sigue con los mocks.
+Con `NEXT_PUBLIC_API_URL` el front usa esta API en vez de los mocks (ver Para conectar el front).
 
 ## Estructura
 
@@ -232,8 +236,16 @@ Lo que ya hace la base:
   en la misma transacción (triggers).
 - Los tipos por defecto se crean en el alta (`app.create_organization()`), como las etapas.
 
-Lo que queda en la API:
-- Un tipo `system` responde **422** según el contrato: validarlo antes del insert, porque la
-  política de RLS lo rechaza con `42501`, que en la tabla de arriba es 403. (Un tipo de otra
-  organización ya sale como `23514` del trigger.)
+Lo que hace la API (`routes/interactions.py`):
+- Un tipo `system` o de otra organización responde **422** «Tipo de interacción inválido»: se
+  valida antes del insert, porque la política de RLS lo rechaza con `42501`, que en la tabla de
+  arriba es 403.
+- Un asesor en un lead que no tiene asignado: **403** con el mismo mensaje que el mock. Si el admin
+  lo reasigna entre el chequeo y el insert, la RLS lo rechaza y también es 403.
+- Entradas: `body` hasta 5000 caracteres; `details` un objeto de hasta 4 KB; `occurred_at` con
+  zona horaria. NUL, un surrogate suelto (`\ud800`) o `NaN` son 422 antes de llegar a Postgres,
+  que no los puede guardar.
+- El autor sale del token. Si su usuario se dio de baja, `author` es `null`.
 - `POST /leads` con `note` inserta la `nota` en la misma transacción que el lead.
+- Diferencia con el mock: un body inválido sobre un lead ajeno es 422 en la API (FastAPI valida
+  el body antes de la ruta) y 403 en el mock. La pantalla no lo dispara.

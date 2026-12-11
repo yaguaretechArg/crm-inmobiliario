@@ -1,12 +1,14 @@
 """Response models: the schemas of docs/api/openapi-v1.yaml (the tests validate every answer against it)."""
 
+import json
+import math
 import re
 import uuid
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 
 class Branding(BaseModel):
@@ -73,10 +75,22 @@ MAX_SEARCH = 200
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+\Z")
 
 
-def clean_text(value: str, label: str, limit: int) -> str:
-    """Stripped text, without NUL (Postgres `text` rejects it) and at most `limit` characters."""
-    value = value.strip()
+def unstorable_text(value: str) -> bool:
+    """What Postgres cannot store in a text (a 500 otherwise): NUL, or a lone surrogate (JSON accepts
+    "\\ud800", but psycopg cannot encode it to UTF-8)."""
     if "\x00" in value:
+        return True
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return True
+    return False
+
+
+def clean_text(value: str, label: str, limit: int) -> str:
+    """Stripped text that Postgres can store (see `unstorable_text`), at most `limit` characters."""
+    value = value.strip()
+    if unstorable_text(value):
         raise UserInputError(f"{label}: tiene un carácter inválido")
     if len(value) > limit:
         raise UserInputError(f"{label}: hasta {limit} caracteres")
@@ -362,3 +376,80 @@ class AguavistaPlan(BaseModel):
     image_height: int
     sectors: list[Sector]
     financing_plans: list[FinancingPlan]
+
+
+# ───────── interactions ─────────
+
+InteractionFields = Literal["none", "amount", "financing", "stage_change", "assignment"]
+MAX_DETAILS_BYTES = 4096
+
+
+class InteractionType(BaseModel):
+    id: uuid.UUID
+    key: str
+    name: str
+    position: int
+    fields: InteractionFields
+    system: bool
+
+
+class InteractionTypeRef(BaseModel):
+    id: uuid.UUID
+    key: str
+    name: str
+    fields: InteractionFields
+
+
+class Interaction(BaseModel):
+    id: uuid.UUID
+    lead_id: uuid.UUID
+    lead_label: str | None = None
+    type: InteractionTypeRef
+    body: str | None
+    details: dict[str, Any]
+    author: Agent | None
+    occurred_at: datetime
+    created_at: datetime
+
+
+def _unstorable(value: Any) -> bool:
+    """What Postgres jsonb rejects (a 500 otherwise): an unstorable text, NaN or Infinity (JSON parsers accept them)."""
+    if isinstance(value, str):
+        return unstorable_text(value)
+    if isinstance(value, float):
+        return not math.isfinite(value)
+    if isinstance(value, dict):
+        return any(_unstorable(k) or _unstorable(v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(_unstorable(v) for v in value)
+    return False
+
+
+class InteractionInput(BaseModel):
+    type_id: str
+    body: str | None = None
+    details: dict[str, Any] = Field(default_factory=dict)
+    # With a time zone (the contract's date-time): a naive time would be read in the server's zone.
+    occurred_at: AwareDatetime | None = None
+
+    _body = field_validator("body")(_optional_text("Texto"))
+
+    @field_validator("type_id")
+    @classmethod
+    def _type_id(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("details", mode="before")
+    @classmethod
+    def _details(cls, value: Any) -> Any:
+        if value is None:
+            return {}
+        if not isinstance(value, dict):
+            raise UserInputError("Revisá los datos de la interacción")
+        # The details of a type are a few short fields.
+        if _unstorable(value):
+            raise UserInputError("Los datos tienen un carácter inválido")
+        # Compact separators, like JSON.stringify in the mock: the same object measures the same.
+        if len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()) > MAX_DETAILS_BYTES:
+            raise UserInputError("Los datos de la interacción son demasiado largos")
+        return value

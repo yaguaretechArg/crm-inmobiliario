@@ -199,6 +199,29 @@ const newestFirst = (a: InteractionRecord, b: InteractionRecord) => b.occurred_a
 const isNum = (v: unknown, min = 0) => typeof v === "number" && Number.isFinite(v) && v >= min;
 const CURRENCIES = new Set(["USD", "PYG", "ARS"]);
 
+/** Same checks as the API (schemas.InteractionInput): an object, nothing Postgres jsonb rejects, at most 4 KB. */
+/** What Postgres cannot store in a text, like the API's `unstorable_text`: NUL or a lone surrogate
+ * (encodeURIComponent throws on one). */
+function unstorableText(text: string): boolean {
+  if (text.includes("\u0000")) return true;
+  try {
+    encodeURIComponent(text);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+function detailsProblem(details: unknown): string | null {
+  if (details === undefined || details === null) return null;
+  if (typeof details !== "object" || Array.isArray(details)) return "Revisá los datos de la interacción";
+  const unstorable = (v: unknown): boolean =>
+    typeof v === "string" ? unstorableText(v) : Array.isArray(v) ? v.some(unstorable) : v !== null && typeof v === "object" ? Object.entries(v).some(([k, x]) => unstorable(k) || unstorable(x)) : false;
+  if (unstorable(details)) return "Los datos tienen un carácter inválido";
+  if (new TextEncoder().encode(JSON.stringify(details)).length > 4096) return "Los datos de la interacción son demasiado largos";
+  return null;
+}
+
 /** `details` must match the type's `fields`; returns the cleaned object or an error text. */
 function cleanDetails(t: InteractionTypeRecord, d: Record<string, unknown> = {}): Record<string, unknown> | string {
   if (t.fields === "none") return {};
@@ -249,6 +272,7 @@ const TEXT_LIMITS: Record<string, [label: string, max: number]> = {
   email: ["Email", 254],
   notes: ["Notas", 5000],
   note: ["Nota", 5000],
+  body: ["Texto", 5000],
   q: ["Búsqueda", 200],
   city: ["Ciudad", 200],
 };
@@ -257,7 +281,7 @@ function badText(fields: Record<string, unknown>) {
     if (typeof value !== "string") continue;
     const [label, max] = TEXT_LIMITS[key];
     const text = value.trim();
-    if (text.includes("\u0000")) return problem(422, `${label}: tiene un carácter inválido`, "invalid", key);
+    if (unstorableText(text)) return problem(422, `${label}: tiene un carácter inválido`, "invalid", key);
     // Code points, like the contract's maxLength and the API (an emoji is 1, not 2 UTF-16 units).
     if ([...text].length > max) return problem(422, `${label}: hasta ${max} caracteres`, "invalid", key);
   }
@@ -524,6 +548,10 @@ export const handlers = [
       if (ctx.user.role !== "admin" && l.assigned_agent_id !== ctx.user.id) return problem(403, "Solo podés registrar interacciones en los leads que tenés asignados", "forbidden");
       const body = (await request.json()) as InteractionInput;
       if (notText(body, ["type_id", "body", "occurred_at"])) return INVALID_BODY();
+      const badBody = badText({ body: body.body });
+      if (badBody) return badBody;
+      const badDetails = detailsProblem(body.details);
+      if (badDetails) return problem(422, badDetails, "invalid");
       const type = db().interaction_types.find((t) => t.id === body.type_id && t.org_id === ctx.org.id);
       if (!type || type.system) return problem(422, "Tipo de interacción inválido", "invalid");
       const text = body.body?.trim() || null;

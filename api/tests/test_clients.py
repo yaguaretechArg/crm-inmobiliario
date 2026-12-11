@@ -144,6 +144,23 @@ class TestCreate:
         else:
             assert assert_problem(r, 422, "invalid")["title"] == title
 
+    @pytest.mark.parametrize(
+        ("field", "title"),
+        [("name", "Nombre: tiene un carácter inválido"), ("notes", "Notas: tiene un carácter inválido")],
+    )
+    def test_a_lone_surrogate_is_422_not_a_database_error(
+        self, client: TestClient, mint: Mint, field: str, title: str
+    ) -> None:
+        # JSON accepts "\ud800" but psycopg cannot encode it to UTF-8 (sent raw: httpx cannot either).
+        fields = {"name": "Ana Ríos", "phone": f"+595 972 {next(_phones):06d}"}
+        raw = ", ".join(f'"{k}": "{v}"' for k, v in fields.items() if k != field)
+        r = client.post(
+            "/api/v1/clients",
+            content=f'{{{raw}, "{field}": "x\\ud800"}}',
+            headers={**auth(mint(AGENT_A)), "Content-Type": "application/json"},
+        )
+        assert assert_problem(r, 422, "invalid")["title"] == title
+
     def test_the_longest_accepted_values_are_saved(self, client: TestClient, mint: Mint) -> None:
         body = {
             "name": "\U0001f600" * 200,  # the limit counts characters (code points), like the mock

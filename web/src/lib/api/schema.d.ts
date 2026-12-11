@@ -538,7 +538,7 @@ export interface components {
             type_id: string;
             /** @description Texto libre; obligatorio en tipos con fields = none */
             body?: string | null;
-            /** @description Según `fields` del tipo */
+            /** @description Según `fields` del tipo (hasta 4 KB) */
             details?: {
                 [key: string]: unknown;
             };
