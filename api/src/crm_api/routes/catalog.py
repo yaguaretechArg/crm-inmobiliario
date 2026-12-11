@@ -8,7 +8,7 @@ from psycopg import sql
 from ..auth import Caller, get_caller
 from ..db import Database
 from ..errors import not_found
-from ..leads_sql import as_uuid, like_pattern, query_text
+from ..leads_sql import as_uuid, folded_match, like_pattern, query_text
 from ..modules import public_url
 from ..schemas import MAX_SEARCH, Development, DevelopmentDetail, Unit, UnitKind, UnitOperation, UnitStatus
 from ..settings import Settings
@@ -71,7 +71,7 @@ def list_developments(
     conds: list[sql.Composable] = []
     params: list[Any] = []
     if text:
-        conds.append(sql.SQL("(d.name ilike %s or d.city ilike %s)"))
+        conds.append(sql.SQL("({} or {})").format(folded_match("d.name"), folded_match("d.city")))
         params += [like_pattern(text), like_pattern(text)]
     if city_text:
         conds.append(sql.SQL("d.city = %s"))
@@ -125,7 +125,9 @@ def list_units(
             conds.append(sql.SQL("{} = %s").format(sql.Identifier("u", column)))
             params.append(value)
     if text:
-        conds.append(sql.SQL("(u.title ilike %s or u.code ilike %s or u.city ilike %s)"))
+        conds.append(
+            sql.SQL("({} or {} or {})").format(folded_match("u.title"), folded_match("u.code"), folded_match("u.city"))
+        )
         params += [like_pattern(text)] * 3
     query = sql.SQL("{} {} order by u.code, u.id").format(UNITS, _where(conds))
     with _db(request).member_tx(caller) as conn:

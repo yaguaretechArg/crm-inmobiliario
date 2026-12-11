@@ -263,7 +263,11 @@ const INVALID_BODY = () => problem(422, "Revisá los datos enviados", "invalid")
 /** An active member of the organization (same rule as the leads trigger in the database). */
 const isAssignable = (org_id: string, user_id: string) => db().users.some((u) => u.id === user_id && u.org_id === org_id && u.active !== false);
 
-const includes = (hay: string | null | undefined, q: string) => (hay ?? "").toLowerCase().includes(q.toLowerCase());
+/** Lower case without accents, like the API's app.fold (unaccent): "Ñandutí" -> "nanduti". NFD splits a
+ * letter from its accent and the combining marks are dropped. Letters unaccent maps on its own table
+ * (ø, ł, ß…) stay as they are here: not in Spanish or Portuguese names. */
+const fold = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const includes = (hay: string | null | undefined, q: string) => fold(hay ?? "").includes(fold(q));
 
 // Same text rules and messages as the API: stripped, no NUL, at most the contract's maxLength.
 const TEXT_LIMITS: Record<string, [label: string, max: number]> = {

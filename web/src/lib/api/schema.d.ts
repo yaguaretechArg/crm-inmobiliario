@@ -789,6 +789,7 @@ export interface operations {
     listClients: {
         parameters: {
             query?: {
+                /** @description Nombre, email o parte del teléfono; sin distinguir mayúsculas ni tildes */
                 q?: string;
                 /** @description Duplicado exacto, comparado en E.164 con el país de la inmobiliaria */
                 phone?: string;
@@ -913,7 +914,7 @@ export interface operations {
                 channel?: components["schemas"]["Channel"];
                 development_id?: string;
                 unit_id?: string;
-                /** @description Nombre o teléfono del cliente */
+                /** @description Nombre o teléfono del cliente; el nombre sin distinguir mayúsculas ni tildes */
                 q?: string;
             };
             header?: never;
@@ -1111,7 +1112,9 @@ export interface operations {
     listDevelopments: {
         parameters: {
             query?: {
+                /** @description Nombre o ciudad; sin distinguir mayúsculas ni tildes */
                 q?: string;
+                /** @description Ciudad exacta (distingue tildes) */
                 city?: string;
             };
             header?: never;
@@ -1162,6 +1165,7 @@ export interface operations {
                 kind?: components["schemas"]["UnitKind"];
                 status?: components["schemas"]["UnitStatus"];
                 operation?: "venta" | "alquiler";
+                /** @description Título, código o ciudad; sin distinguir mayúsculas ni tildes */
                 q?: string;
             };
             header?: never;
