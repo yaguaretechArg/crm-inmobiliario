@@ -51,6 +51,12 @@ content_path = "./supabase/templates/invite.html"
 subject = "Restablecé tu contraseña"
 content_path = "./supabase/templates/recovery.html"
 
+# The code asked before a password is set or changed in a session older than 24 hours
+# (secure_password_change); without it Supabase sends its own email, in English.
+[auth.email.template.reauthentication]
+subject = "Tu código de verificación"
+content_path = "./supabase/templates/reauthentication.html"
+
 # Adds org_id and org_role to the JWT (supabase/migrations/20261202000100_tenancy.sql).
 [auth.hook.custom_access_token]
 enabled = true
