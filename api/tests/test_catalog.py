@@ -94,6 +94,7 @@ class TestDevelopments:
         assert [d["id"] for d in _get(client, token, "developments", city="Hohenau")] == [ZETA]
         assert _get(client, token, "developments", city="hohenau") == []  # the city filter is exact
         assert _get(client, token, "developments", q="%") == []
+        assert _get(client, token, "developments", q="\uff3f") == []  # full-width low line folds to "_", still literal
         nul = client.get("/api/v1/developments", params={"q": "ze\u0000"}, headers=auth(token))
         assert assert_problem(nul, 422, "invalid")["title"] == "Búsqueda: tiene un carácter inválido"
 

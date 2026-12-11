@@ -77,6 +77,7 @@ class TestList:
         # Case and accents are ignored, like the client search.
         assert set(_ids(client, token, q="BENITEZ")) == set(_ids(client, token, q="benítez"))
         assert crm["lead_lucia_dev"] in _ids(client, token, q="lucia")
+        assert _ids(client, token, q="\uff05") == []  # full-width percent folds to "%", still literal
         assert crm["lead_lucia_dev"] in _ids(client, token, q="982 000")
 
     def test_a_search_with_nul_or_too_long_is_422(self, client: TestClient, mint: Mint) -> None:

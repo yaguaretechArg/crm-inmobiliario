@@ -72,8 +72,11 @@ class TestList:
     def test_wildcards_in_the_search_are_taken_literally(self, client: TestClient, mint: Mint) -> None:
         assert _list(client, mint(ADMIN_A), q="%") == []
         assert _list(client, mint(ADMIN_A), q="_") == []
-        assert _list(client, mint(ADMIN_A), q="luc_a") == []  # folding keeps the escape of "_"
+        assert _list(client, mint(ADMIN_A), q="luc_a") == []
         assert _list(client, mint(ADMIN_A), q="lucía%") == []
+        # unaccent turns the full-width forms into "%", "_" and "\\": still literal after folding.
+        for q in ("\uff05", "\uff3f", "luc\uff3fa", "\uff3c", "a\uff3c"):
+            assert _list(client, mint(ADMIN_A), q=q) == [], ascii(q)
 
     def test_exact_phone_lookup_finds_the_duplicate_in_the_organization_only(
         self, client: TestClient, mint: Mint, crm: dict[str, str]

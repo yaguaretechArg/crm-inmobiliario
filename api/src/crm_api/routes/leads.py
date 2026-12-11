@@ -63,7 +63,7 @@ def list_leads(
         params += [parsed, parsed]
     if text:
         cond = [folded_match("c.name")]
-        params.append(like_pattern(text))
+        params.append(text)
         if phone_fragment(text):
             cond.append(sql.SQL("c.phone_normalized like %s"))
             params.append(like_pattern(phone_fragment(text)))

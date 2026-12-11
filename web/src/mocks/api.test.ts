@@ -302,6 +302,7 @@ describe("filtros de leads", () => {
     expect(await units("encarnacion")).toEqual(accented);
     // Wildcards are literal: an underscore is not "any letter".
     expect(await names("/clients?q=luc_a")).toEqual([]);
+    for (const q of ["\uff05", "\uff3f", "luc\uff3fa"]) expect(await names(`/clients?q=${encodeURIComponent(q)}`)).toEqual([]);
   });
 });
 

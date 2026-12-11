@@ -86,7 +86,7 @@ def list_clients(
         params.append(exact)
     if text:
         cond = [folded_match("c.name"), folded_match("c.email")]
-        params += [like_pattern(text), like_pattern(text)]
+        params += [text, text]
         if phone_fragment(text):
             cond.append(sql.SQL("c.phone_normalized like %s"))
             params.append(like_pattern(phone_fragment(text)))

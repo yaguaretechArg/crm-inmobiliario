@@ -84,10 +84,11 @@ def phone_fragment(text: str) -> str:
 
 
 def folded_match(column: str) -> sql.Composable:
-    """`column` contains the search text, ignoring case and accents (app.fold, migration
-    20261210000100). The parameter is `like_pattern(text)`: folding keeps its escapes."""
+    """`column` contains the search text, ignoring case and accents (migration 20261210000100).
+    The parameter is the user's text as typed: app.fold_pattern folds it and only then escapes the
+    wildcards (folding turns the full-width percent sign U+FF05 into "%")."""
     table, name = column.split(".")
-    return sql.SQL("app.fold({}) like app.fold(%s)").format(sql.Identifier(table, name))
+    return sql.SQL("app.fold({}) like app.fold_pattern(%s)").format(sql.Identifier(table, name))
 
 
 def query_text(value: str | None, name: str, label: str, limit: int) -> str | None:
