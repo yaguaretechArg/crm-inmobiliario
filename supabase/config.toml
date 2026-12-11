@@ -34,6 +34,9 @@ enabled = true
 enable_confirmations = false
 # The link lasts one hour (the login screen says so).
 otp_expiry = 3600
+# Changing the password asks for a recent sign-in or a code sent by email (supabase.auth.reauthenticate):
+# a stolen session alone cannot set a password and keep the account after the session ends.
+secure_password_change = true
 
 # Auth emails in Spanish, neutral (one template for every organization: no client brand).
 [auth.email.template.magic_link]

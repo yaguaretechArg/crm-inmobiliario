@@ -59,7 +59,10 @@ uri = "pg-functions://postgres/public/custom_access_token_hook"
 - **Primera entrada:** siempre por el enlace del mail (invitación o «Enviarme el link»).
 - **Contraseña (opcional):** desde su sesión el usuario guarda una contraseña y después puede entrar con
   email + contraseña. Reglas (`[auth]` de `config.toml`): 10 caracteres como mínimo, con letras y números;
-  sin símbolos obligatorios. Auth rechaza las débiles con `weak_password`.
+  sin símbolos obligatorios. Auth rechaza las débiles con `weak_password`. Guardar o cambiar la contraseña
+  con una sesión de más de 24 horas pide verificar de nuevo (`secure_password_change`): Auth responde
+  `reauthentication_needed` y el front pide un código por mail con `supabase.auth.reauthenticate()` y lo
+  manda como `nonce` en `updateUser`. Así una sesión robada no alcanza para ponerle contraseña a la cuenta.
 - **Olvidé mi contraseña:** el front pide el restablecimiento con `redirectTo` a `/restablecer-contrasena`;
   llega el mail «Restablecé tu contraseña» (`templates/recovery.html`) y el enlace vuelve ahí con la sesión
   de recuperación, donde el front guarda la nueva contraseña. La respuesta es la misma exista o no el email.
