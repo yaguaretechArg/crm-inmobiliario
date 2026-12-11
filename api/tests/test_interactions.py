@@ -252,6 +252,16 @@ class TestCreate:
         )
         assert assert_problem(r, 422, "invalid")["title"] == title
 
+    def test_the_details_limit_counts_compact_json_bytes_like_the_mock(self, client: TestClient, mint: Mint) -> None:
+        # {"notes":"y…"} is 12 bytes plus the text: 4084 fills the 4 KB exactly, 4085 goes over.
+        token = mint(AGENT_A)
+        lead = _new_lead(client, mint, AGENT_A)
+        nota = _types(client, token)["nota"]
+        fits = _post(client, token, lead["id"], {"type_id": nota, "body": "x", "details": {"notes": "y" * 4084}})
+        assert fits.status_code == 201, fits.text
+        over = _post(client, token, lead["id"], {"type_id": nota, "body": "x", "details": {"notes": "y" * 4085}})
+        assert assert_problem(over, 422, "invalid")["title"] == "Los datos de la interacción son demasiado largos"
+
     def test_nan_in_the_details_is_422_not_a_database_error(self, client: TestClient, mint: Mint) -> None:
         token = mint(AGENT_A)
         lead = _new_lead(client, mint, AGENT_A)

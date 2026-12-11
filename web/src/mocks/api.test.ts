@@ -420,6 +420,9 @@ describe("interacciones", () => {
     expect(await title({ body: "x", details: { plan_name: "\udfff" } })).toBe("Los datos tienen un carácter inválido");
     expect(await title({ body: "x", details: { notes: "y".repeat(5000) } })).toBe("Los datos de la interacción son demasiado largos");
     expect(await title({ body: "x", details: ["no", "es", "objeto"] })).toBe("Revisá los datos de la interacción");
+    // The 4 KB are compact JSON bytes, like the API: {"notes":"y…"} is 12 bytes plus the text.
+    expect((await call(SOLARI_AGENT, "POST", `/leads/${lead.id}/interactions`, { type_id: nota, body: "x", details: { notes: "y".repeat(4084) } })).status).toBe(201);
+    expect(await title({ body: "x", details: { notes: "y".repeat(4085) } })).toBe("Los datos de la interacción son demasiado largos");
     // A well-formed pair (an emoji) is fine.
     expect((await call(SOLARI_AGENT, "POST", `/leads/${lead.id}/interactions`, { type_id: nota, body: "\u{1F600}".repeat(5000) })).status).toBe(201);
   });

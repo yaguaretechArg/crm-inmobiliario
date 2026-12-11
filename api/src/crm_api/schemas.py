@@ -449,6 +449,7 @@ class InteractionInput(BaseModel):
         # The details of a type are a few short fields.
         if _unstorable(value):
             raise UserInputError("Los datos tienen un carácter inválido")
-        if len(json.dumps(value, ensure_ascii=False).encode()) > MAX_DETAILS_BYTES:
+        # Compact separators, like JSON.stringify in the mock: the same object measures the same.
+        if len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()) > MAX_DETAILS_BYTES:
             raise UserInputError("Los datos de la interacción son demasiado largos")
         return value
