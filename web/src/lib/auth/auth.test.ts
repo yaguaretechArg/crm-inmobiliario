@@ -115,9 +115,11 @@ describe("signInErrorMessage", () => {
 describe("contraseña", () => {
   it("revisa la contraseña nueva antes de mandarla", async () => {
     const { auth } = await loadWithSupabase();
-    expect(auth.checkNewPassword("corta", "corta")).toContain("al menos 8");
-    expect(auth.checkNewPassword("una-clave-larga", "otra-clave-larga")).toContain("no coinciden");
-    expect(auth.checkNewPassword("una-clave-larga", "una-clave-larga")).toBeNull();
+    expect(auth.checkNewPassword("corta", "corta")).toContain("al menos 10");
+    expect(auth.checkNewPassword("sololetraslargas", "sololetraslargas")).toContain("letras y números");
+    expect(auth.checkNewPassword("1234567890123", "1234567890123")).toContain("letras y números");
+    expect(auth.checkNewPassword("clave-larga-1", "otra-clave-larga-2")).toContain("no coinciden");
+    expect(auth.checkNewPassword("clave-larga-1", "clave-larga-1")).toBeNull();
   });
 
   it("entra con email y contraseña, con el email normalizado", async () => {

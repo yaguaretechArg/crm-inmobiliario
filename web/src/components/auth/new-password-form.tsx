@@ -26,7 +26,7 @@ export function NewPasswordForm({ submitLabel, onDone }: { submitLabel: string; 
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <Field label="Contraseña nueva" hint={`Al menos ${PASSWORD_MIN} caracteres.`}>
+      <Field label="Contraseña nueva" hint={`Al menos ${PASSWORD_MIN} caracteres, con letras y números.`}>
         <Input type="password" autoComplete="new-password" required minLength={PASSWORD_MIN} value={password} onChange={(e) => setPassword(e.target.value)} />
       </Field>
       <Field label="Repetí la contraseña">
