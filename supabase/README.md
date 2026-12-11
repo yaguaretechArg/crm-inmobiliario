@@ -51,7 +51,24 @@ enabled = true
 uri = "pg-functions://postgres/public/custom_access_token_hook"
 ```
 
-## Login (magic link)
+## Ingreso (enlace y contraseña)
+
+- **Alta:** el admin de Yaguaretech invita al usuario (Auth) y lo suma a su inmobiliaria
+  (`app.add_member`). El mail de invitación vence en una hora; un invitado que no lo abrió y pide un
+  enlace nuevo recibe «no tiene acceso» hasta aceptarla.
+- **Primera entrada:** siempre por el enlace del mail (invitación o «Enviarme el link»).
+- **Contraseña (opcional):** desde su sesión el usuario guarda una contraseña y después puede entrar con
+  email + contraseña. Reglas (`[auth]` de `config.toml`): 10 caracteres como mínimo, con letras y números;
+  sin símbolos obligatorios. Auth rechaza las débiles con `weak_password`.
+- **Olvidé mi contraseña:** el front pide el restablecimiento con `redirectTo` a `/restablecer-contrasena`;
+  llega el mail «Restablecé tu contraseña» (`templates/recovery.html`) y el enlace vuelve ahí con la sesión
+  de recuperación, donde el front guarda la nueva contraseña. La respuesta es la misma exista o no el email.
+- El token es el mismo por las dos vías: el hook agrega `org_id` y `org_role`, así que la API no distingue
+  cómo se entró.
+- Las URLs de vuelta (`/auth/callback` y `/restablecer-contrasena`) están permitidas en local, pruebas y
+  producción; una inmobiliaria nueva suma las dos de su host.
+
+### Enlace (magic link)
 
 Solo entran usuarios invitados: el registro está cerrado y el front pide el link con
 `shouldCreateUser: false`, así que un email que no es usuario recibe «no tiene acceso» y no
@@ -151,7 +168,7 @@ update organization_modules set enabled = true, config = '{…}' where org_id = 
 
 Su subdominio, en los dos lugares que listan hosts exactos (no hay comodín: `yaguaretech.net` tiene otros sitios):
 
-1. `config.toml` → `[remotes.production.auth]` `additional_redirect_urls`: `https://<slug>.yaguaretech.net/auth/callback`, y `supabase/push-config.sh`.
+1. `config.toml` → `[remotes.production.auth]` `additional_redirect_urls`: `https://<slug>.yaguaretech.net/auth/callback` y `https://<slug>.yaguaretech.net/restablecer-contrasena`, y `supabase/push-config.sh`.
 2. `../api/template.yaml` → `CorsOriginRegex` (y el `parameter_overrides` de `api/samconfig.toml`): `^https://(solari|<slug>)\.yaguaretech\.net$`, y `sam deploy`.
 
 ## Catálogo (importar lo relevado)
