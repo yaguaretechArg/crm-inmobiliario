@@ -9,10 +9,11 @@ const signOut = vi.fn();
 const getSession = vi.fn();
 const signInWithPasswordMock = vi.fn();
 const updateUser = vi.fn();
+const reauthenticate = vi.fn();
 const resetPasswordForEmail = vi.fn();
 vi.mock("@supabase/supabase-js", () => ({
   createClient: vi.fn(() => ({
-    auth: { signInWithOtp, signOut, getSession, signInWithPassword: signInWithPasswordMock, updateUser, resetPasswordForEmail },
+    auth: { signInWithOtp, signOut, getSession, signInWithPassword: signInWithPasswordMock, updateUser, reauthenticate, resetPasswordForEmail },
   })),
 }));
 
@@ -30,6 +31,7 @@ beforeEach(() => {
   getSession.mockReset();
   signInWithPasswordMock.mockReset();
   updateUser.mockReset();
+  reauthenticate.mockReset();
   resetPasswordForEmail.mockReset();
 });
 afterEach(() => {
@@ -158,6 +160,19 @@ describe("contraseña", () => {
     const { auth } = await loadWithSupabase();
     expect(await auth.savePassword("una-clave-larga")).toEqual({ ok: true });
     expect(updateUser).toHaveBeenCalledWith({ password: "una-clave-larga", data: { has_password: true } });
+  });
+
+  it("pide un código por mail cuando la sesión es vieja y lo manda como nonce", async () => {
+    updateUser.mockResolvedValueOnce({ error: { code: "reauthentication_needed", status: 400 } });
+    const { auth } = await loadWithSupabase();
+    expect(await auth.savePassword("clave-larga-1")).toEqual({ ok: false, needsCode: true, message: expect.stringContaining("código") });
+    reauthenticate.mockResolvedValue({ error: null });
+    expect(await auth.sendPasswordCode()).toEqual({ ok: true });
+    updateUser.mockResolvedValueOnce({ error: null });
+    expect(await auth.savePassword("clave-larga-1", " 123456 ")).toEqual({ ok: true });
+    expect(updateUser).toHaveBeenLastCalledWith({ password: "clave-larga-1", data: { has_password: true }, nonce: "123456" });
+    updateUser.mockResolvedValueOnce({ error: { code: "reauthentication_not_valid", status: 422 } });
+    expect(await auth.savePassword("clave-larga-1", "000000")).toMatchObject({ ok: false, needsCode: true });
   });
 
   it("traduce los errores al guardar", async () => {
