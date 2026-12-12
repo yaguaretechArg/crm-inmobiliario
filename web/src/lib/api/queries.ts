@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
-import type { AguavistaLot, Channel, ClientInput, ClientPatch, Interaction, InteractionInput, LeadInput, LeadPatch, ModuleKey, Problem, UnitKind, UnitStatus } from "./types";
+import type { AguavistaLot, Channel, ClientInput, ClientPatch, Interaction, InteractionInput, LeadInput, LeadPatch, LeadProposalInput, ModuleKey, Problem, UnitKind, UnitStatus } from "./types";
 
 /** Data hooks over the typed client. Every call goes through the contract (openapi-v1.yaml). */
 
@@ -133,6 +133,11 @@ export function useCreateLead() {
     },
   });
 }
+
+// ───────── module: ai_assistant ─────────
+
+/** Asks the assistant to read a pasted or dictated text. It only proposes: nothing is saved. */
+export const useLeadProposal = () => useMutation({ mutationFn: (body: LeadProposalInput) => unwrap(api.POST("/ai/lead-proposals", { body })) });
 
 // ───────── interactions ─────────
 

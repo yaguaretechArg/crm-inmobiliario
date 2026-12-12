@@ -6,8 +6,10 @@ import { Suspense, useEffect, useState, type FormEvent } from "react";
 
 import { Avatar, Button, Card, CardHeader, Chips, ErrorBox, Field, Input, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
 import { Icon } from "@/components/ui/icon";
-import { ApiError, errorText, useAgents, useClientByPhone, useCreateClient, useCreateLead, useDevelopments, useMe, useUnits } from "@/lib/api/queries";
-import type { Channel, Operation } from "@/lib/api/types";
+import { assistantErrorText, missingText } from "@/components/domain/ai-proposal";
+import { ApiError, errorText, useAgents, useClientByPhone, useCreateClient, useCreateLead, useDevelopments, useHasModule, useLeadProposal, useMe, useUnits } from "@/lib/api/queries";
+import { useDictation } from "@/lib/dictation";
+import type { Channel, LeadProposal, Operation } from "@/lib/api/types";
 import { CHANNEL_LABEL, money, UNIT_STATUS_LABEL } from "@/lib/format";
 
 /** Waits until typing stops before looking the phone up. */
@@ -48,6 +50,18 @@ function NewLead() {
   const [error, setError] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
 
+  // Assistant: reads a pasted or dictated text and fills this same form. Nothing is saved until "Crear".
+  const ai = useHasModule("ai_assistant");
+  const propose = useLeadProposal();
+  const [aiText, setAiText] = useState("");
+  const [aiSource, setAiSource] = useState<"pegado" | "dictado">("pegado");
+  const [aiMissing, setAiMissing] = useState<LeadProposal["missing"] | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const dictation = useDictation((phrase) => {
+    setAiSource("dictado");
+    setAiText((t) => (t ? `${t} ${phrase}` : phrase));
+  });
+
   const lookup = useClientByPhone(useDebounced(phone.trim()));
   const existing = lookup.data ?? null;
   const units = useUnits({ development_id: devId || undefined }, !!devId);
@@ -59,12 +73,32 @@ function NewLead() {
     if (u?.development_id && !devId) setDevId(u.development_id);
   }, [prefUnit.data, params, devId]);
 
+  async function runAssistant() {
+    setAiError(null);
+    if (!aiText.trim()) return setAiError("Pegá o dictá la conversación primero.");
+    try {
+      const p = await propose.mutateAsync({ text: aiText, source: aiSource });
+      if (p.client.phone) setPhone(p.client.phone);
+      if (p.client.name) setName(p.client.name);
+      if (p.client.email) setEmail(p.client.email);
+      if (p.lead.channel) setChannel(p.lead.channel);
+      if (p.lead.operation) setOperation(p.lead.operation);
+      setDevId(p.lead.development_id ?? "");
+      setUnitId(p.lead.unit_id ?? "");
+      setNote(p.interaction.body ?? "");
+      setAiMissing(p.missing);
+      setTried(false);
+    } catch (err) {
+      setAiError(assistantErrorText(err instanceof ApiError ? err.problem.code : undefined, errorText(err)));
+    }
+  }
+
   if (!me.data) return <Spinner />;
   const isAdmin = me.data.user.role === "admin";
   const assigned = agentId ?? (isAdmin ? "" : me.data.user.id);
   const digits = phone.replace(/\D/g, "");
-  const phoneError = tried && digits.length < 6 ? "Cargá un teléfono con característica" : undefined;
-  const nameError = tried && !existing && !name.trim() ? "¿Cómo se llama?" : undefined;
+  const phoneError = tried && digits.length < 6 ? "Cargá un teléfono con característica" : aiMissing?.includes("client.phone") && digits.length < 6 ? "No estaba en la conversación: cargalo vos." : undefined;
+  const nameError = tried && !existing && !name.trim() ? "¿Cómo se llama?" : aiMissing?.includes("client.name") && !existing && !name.trim() ? "No estaba en la conversación: cargalo vos." : undefined;
   const busy = createClient.isPending || createLead.isPending;
 
   async function submit(e: FormEvent) {
@@ -90,6 +124,7 @@ function NewLead() {
         development_id: unitId ? null : devId || null,
         unit_id: unitId || null,
         assigned_agent_id: isAdmin ? assigned || null : undefined,
+        created_via: aiMissing ? "ia" : undefined,
         note: note.trim() || null,
       });
       router.push(`/leads/${lead.id}`);
@@ -101,6 +136,43 @@ function NewLead() {
   return (
     <form onSubmit={submit} noValidate className="mx-auto max-w-[760px] space-y-5">
       <PageHeader crumbs={[{ label: "Leads", href: "/leads" }, { label: "Nuevo" }]} title="Nuevo lead" subtitle="Cargá una consulta que llegó por teléfono, en persona o por un canal que todavía no está conectado." />
+
+      {ai.enabled && (
+        <Card className="anim-rise">
+          <CardHeader title="Cargar con el asistente" subtitle="Pegá la conversación de WhatsApp o dictá un resumen. Armamos la carga y la revisás antes de guardar." />
+          <div className="space-y-3 p-4">
+            <Textarea
+              value={aiText}
+              onChange={(e) => {
+                setAiText(e.target.value);
+                setAiSource("pegado");
+              }}
+              placeholder="Pegá acá la conversación, o tocá el micrófono y contá qué pasó."
+              aria-label="Conversación o resumen"
+              className="min-h-32"
+              maxLength={20000}
+            />
+            {dictation.error && <p className="text-small text-negative">{dictation.error}</p>}
+            {aiError && <ErrorBox>{aiError}</ErrorBox>}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="primary" className="press" disabled={propose.isPending || !aiText.trim()} onClick={runAssistant}>
+                <Icon name="spark" size={14} />
+                {propose.isPending ? "Leyendo…" : "Armar la carga"}
+              </Button>
+              <Button type="button" onClick={dictation.toggle} disabled={!dictation.supported && !dictation.error}>
+                <Icon name="mic" size={14} />
+                {dictation.listening ? "Parar dictado" : "Dictar"}
+              </Button>
+              {!dictation.supported && <span className="text-small text-faint">Este navegador no dicta; usá el micrófono del teclado.</span>}
+            </div>
+            {aiMissing && (
+              <p className="anim-fade rounded-control border border-brand bg-brand-soft p-3 text-small" role="status">
+                {aiMissing.length ? `Revisá y completá: no encontramos ${missingText(aiMissing)}.` : "Armamos la carga. Revisala antes de guardar."} Nada se guarda hasta que toques «Crear».
+              </p>
+            )}
+          </div>
+        </Card>
+      )}
 
       <Card className="anim-rise">
         <CardHeader title="Cliente" subtitle="Empezá por el teléfono: si ya es cliente, lo encontramos." />
