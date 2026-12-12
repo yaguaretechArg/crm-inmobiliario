@@ -67,11 +67,12 @@ export function demoUsersFor(orgSlug: string | null) {
 // ───────── password ─────────
 
 /** Shortest password the screens accept. Supabase Auth enforces the project's own rules on top (config.toml). */
-export const PASSWORD_MIN = 8;
+export const PASSWORD_MIN = 10;
 
 /** What to tell the user about a new password before sending it, or null when it is fine. */
 export function checkNewPassword(password: string, confirm: string): string | null {
   if (password.length < PASSWORD_MIN) return `La contraseña tiene que tener al menos ${PASSWORD_MIN} caracteres.`;
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return "La contraseña tiene que combinar letras y números.";
   if (password !== confirm) return "Las dos contraseñas no coinciden.";
   return null;
 }
@@ -133,14 +134,30 @@ export async function passwordState(): Promise<PasswordState> {
   return data.session.user.user_metadata?.has_password === true ? "set" : "needed";
 }
 
-export type Outcome = { ok: true } | { ok: false; message: string };
+export type Outcome = { ok: true } | { ok: false; message: string; needsCode?: boolean };
 
 /** Saves the password of the signed-in user (first time, after a reset, or a change) and marks it as set. */
-export async function savePassword(password: string): Promise<Outcome> {
+export async function savePassword(password: string, code?: string): Promise<Outcome> {
   if (DEMO_AUTH) return { ok: true };
   try {
-    const { error } = await supabase().auth.updateUser({ password, data: { has_password: true } });
-    return error ? { ok: false, message: savePasswordErrorMessage(error) } : { ok: true };
+    const { error } = await supabase().auth.updateUser({ password, data: { has_password: true }, ...(code ? { nonce: code.trim() } : {}) });
+    if (!error) return { ok: true };
+    // Sessions older than a day must verify with an emailed code first (secure_password_change).
+    if (error.code === "reauthentication_needed") return { ok: false, needsCode: true, message: "Para cambiar la contraseña te mandamos un código por mail." };
+    if (error.code === "reauthentication_not_valid") return { ok: false, needsCode: true, message: "El código no es válido o venció. Revisalo o pedí uno nuevo." };
+    return { ok: false, message: savePasswordErrorMessage(error) };
+  } catch {
+    return { ok: false, message: "No pudimos conectarnos. Revisá tu conexión y probá de nuevo." };
+  }
+}
+
+/** Emails the signed-in user a verification code, needed to save a password on an old session. */
+export async function sendPasswordCode(): Promise<Outcome> {
+  if (DEMO_AUTH) return { ok: true };
+  try {
+    const { error } = await supabase().auth.reauthenticate();
+    if (error && (error.status === 429 || error.code === "over_email_send_rate_limit")) return { ok: false, message: "Pediste varios mails seguidos. Esperá un minuto y probá de nuevo." };
+    return error ? { ok: false, message: "No pudimos mandar el código. Probá de nuevo." } : { ok: true };
   } catch {
     return { ok: false, message: "No pudimos conectarnos. Revisá tu conexión y probá de nuevo." };
   }
