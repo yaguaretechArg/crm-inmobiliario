@@ -286,6 +286,7 @@ function rawSeed(): MockDb {
         // The plan is data (fixtures/solari.json → aguavista_plan), shared with the catalog import.
         config: solari.aguavista_plan,
       },
+      { org_id: ORG_SOLARI, key: "ai_assistant", enabled: true, config: {} },
     ],
     users: USERS,
     stages: [...stagesFor(ORG_SOLARI), ...stagesFor(ORG_DEMO)],

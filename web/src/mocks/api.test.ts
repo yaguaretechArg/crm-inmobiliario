@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ClientSummary, Lead, Me, Stage } from "@/lib/api/types";
+import type { ClientSummary, Lead, LeadProposal, Me, Stage } from "@/lib/api/types";
 import { db } from "@/mocks/db";
 import { call, callWithToken, fakeJwt } from "@/test/server";
 
@@ -22,7 +22,7 @@ describe("sesión", () => {
   it("/me trae organización, marca y módulos activos según el token", async () => {
     const solari = await call<Me>(SOLARI_ADMIN, "GET", "/me");
     expect(solari.data.organization.slug).toBe("solari");
-    expect(solari.data.modules.map((m) => m.key)).toEqual(["aguavista"]);
+    expect(solari.data.modules.map((m) => m.key)).toEqual(["aguavista", "ai_assistant"]);
 
     const rc = await call<Me>(RC_ADMIN, "GET", "/me");
     expect(rc.data.organization.slug).toBe("rioclaro");
@@ -468,5 +468,46 @@ describe("interacciones", () => {
     expect(hist.data.length).toBeGreaterThan(0);
     expect(hist.data.every((i) => "lead_label" in i)).toBe(true);
     expect((await call(RC_ADMIN, "GET", `/clients/${lead.client.id}/interactions`)).status).toBe(404);
+  });
+});
+
+describe("módulo ai_assistant", () => {
+  const post = (user: string, text: string, source = "pegado") => call<LeadProposal & { code?: string }>(user, "POST", "/ai/lead-proposals", { text, source });
+
+  it("propone cliente, lead e interacción sin guardar nada", async () => {
+    const before = { clients: db().clients.length, leads: db().leads.length, interactions: db().interactions.length };
+    const r = await post(SOLARI_AGENT, "Hola, soy Andrea Gómez, mi número es +595 985 123 456. Vi un lote en Instagram y quiero comprar con financiación.");
+    expect(r.status).toBe(200);
+    expect(r.data.client).toEqual({ name: "Andrea Gómez", phone: "+595 985 123 456", email: null });
+    expect(r.data.existing_client).toBeNull();
+    expect(r.data.lead).toMatchObject({ channel: "instagram", operation: "compra" });
+    expect(r.data.interaction.body).toContain("Andrea");
+    expect(db().clients.length).toBe(before.clients);
+    expect(db().leads.length).toBe(before.leads);
+    expect(db().interactions.length).toBe(before.interactions);
+  });
+
+  it("marca lo que falta en vez de inventarlo", async () => {
+    const r = await post(SOLARI_AGENT, "Me escribió alguien preguntando por precios", "dictado");
+    expect(r.status).toBe(200);
+    expect(r.data.client).toEqual({ name: null, phone: null, email: null });
+    expect(r.data.missing).toEqual(expect.arrayContaining(["client.name", "client.phone", "lead.channel", "lead.property"]));
+  });
+
+  it("detecta al cliente que ya existe por teléfono, aunque esté escrito distinto", async () => {
+    const r = await post(SOLARI_AGENT, "Marcos Benítez de nuevo, 0981 555 101, quiere visitar el lote");
+    expect(r.data.existing_client?.name).toBe("Marcos Benítez");
+    expect(r.data.interaction.type_id).toBe(db().interaction_types.find((t) => t.org_id === "org-solari" && t.key === "visita")!.id);
+  });
+
+  it("no existe para una inmobiliaria sin el módulo, ni para otra sin sesión", async () => {
+    expect((await post(RC_ADMIN, "Hola, soy Ana Pérez 3764 123456")).status).toBe(404);
+    expect((await call(null, "POST", "/ai/lead-proposals", { text: "hola", source: "pegado" })).status).toBe(401);
+  });
+
+  it("rechaza texto vacío, demasiado largo o con fuente inválida", async () => {
+    expect((await post(SOLARI_AGENT, "   ")).status).toBe(422);
+    expect((await post(SOLARI_AGENT, "a".repeat(20001))).status).toBe(422);
+    expect((await post(SOLARI_AGENT, "hola", "audio")).status).toBe(422);
   });
 });
