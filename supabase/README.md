@@ -17,6 +17,7 @@ del JWT y alta de organizaciones. Ver `../docs/adr/001-multi-tenant.md`.
 | `20261205000300_phone_e164.sql` | `organizations.phone_country` y teléfonos de clientes comparados en E.164 con ese país (`app.normalize_phone()`, `app.set_phone_country()`). |
 | `20261205000400_catalog_api.sql` | Bucket público `org-public` (fotos del catálogo, carpeta por organización), `developments.source_ref` para importar sin duplicar, y políticas de escritura del catálogo separadas por comando. |
 | `20261210000100_accent_insensitive_search.sql` | Extensión `unaccent` (schema `extensions`), `app.fold()` y `app.fold_pattern()`: la búsqueda libre de la API ignora mayúsculas y tildes («lucia» encuentra «Lucía»). |
+| `20261213000100_lead_lost_reason.sql` | `leads.lost_reason` (motivo de pérdida, hasta 500 caracteres) y `app.lead_lost_reason()`: solo vive mientras el lead está en una etapa `lost`, y el `cambio_etapa` lo guarda en el historial. |
 
 ## Reglas que aplica la base
 
@@ -37,6 +38,9 @@ del JWT y alta de organizaciones. Ver `../docs/adr/001-multi-tenant.md`.
   reasignarlo, una `reasignacion` con el asesor anterior y el nuevo (id y nombre). La
   reasignación no mueve `last_interaction_at`: no es contacto con el cliente.
 - `details` de cada interacción se valida contra `fields` del tipo y se guarda limpio.
+- El motivo de pérdida (`leads.lost_reason`) solo queda mientras el lead está en una etapa de tipo
+  `lost`: salir de ella lo borra. El `cambio_etapa` que lleva a Perdido guarda el motivo en sus
+  `details`, así el historial conserva cada pérdida aunque el lead se reabra.
 - La búsqueda libre compara `app.fold(columna) like app.fold_pattern(texto)`: minúsculas y sin
   tildes (`ñ` es `n`, `ü` es `u`), con los comodines escapados después de plegar (`unaccent`
   convierte `％` en `%`). El mock (`includes` en `web/src/mocks/handlers.ts`) pliega igual.

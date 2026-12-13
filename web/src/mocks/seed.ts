@@ -41,6 +41,8 @@ export type LeadRecord = {
   created_at: string;
   updated_at: string;
   last_interaction_at: string | null;
+  /** Why it was lost; only while the stage is of kind `lost`. Leads saved before it existed lack it. */
+  lost_reason?: string | null;
 };
 export type DevelopmentRecord = {
   id: string;

@@ -427,3 +427,105 @@ class TestUpdate:
         r = _patch(client, token, lead, {"stage_id": stage})
         assert assert_problem(r, 403, "forbidden")["title"] == "Solo podés editar los leads que tenés asignados"
         assert client.get(f"/api/v1/leads/{lead}", headers=auth(token)).json()["stage_id"] != stage
+
+
+LOST = 6  # «Perdido», the stage of kind `lost` in every new organization
+WON = 5  # «Cerrado», kind `won`
+
+
+class TestLostReason:
+    def test_moving_to_lost_keeps_the_reason_on_the_lead_and_in_the_history(
+        self, client: TestClient, mint: Mint, schema: str
+    ) -> None:
+        lead = _new_lead(client, mint, AGENT_A)
+        token = mint(AGENT_A)
+        lost = _stage_id(client, token, LOST)
+        r = _patch(client, token, lead, {"stage_id": lost, "lost_reason": "  No le dieron el crédito  "})
+        assert r.status_code == 200, r.text
+        assert_schema(r.json(), "Lead")
+        assert (r.json()["stage_id"], r.json()["lost_reason"]) == (lost, "No le dieron el crédito")
+        [(details, _author)] = _history(schema, lead, "cambio_etapa")
+        assert details == {
+            "from_stage_id": _stage_id(client, token, 0),
+            "to_stage_id": lost,
+            "lost_reason": "No le dieron el crédito",
+        }
+
+    def test_reopening_drops_the_reason_and_the_history_keeps_each_loss(
+        self, client: TestClient, mint: Mint, schema: str
+    ) -> None:
+        lead = _new_lead(client, mint, AGENT_A)
+        token = mint(AGENT_A)
+        lost, open_ = _stage_id(client, token, LOST), _stage_id(client, token, 1)
+        assert _patch(client, token, lead, {"stage_id": lost, "lost_reason": "Compró en otro lado"}).status_code == 200
+        reopened = _patch(client, token, lead, {"stage_id": open_})
+        assert reopened.status_code == 200 and reopened.json()["lost_reason"] is None
+        assert _patch(client, token, lead, {"stage_id": lost, "lost_reason": "Se mudó"}).status_code == 200
+        reasons = [d.get("lost_reason") for d, _ in _history(schema, lead, "cambio_etapa")]
+        assert reasons == ["Compró en otro lado", None, "Se mudó"]
+
+    def test_the_reason_can_be_edited_while_the_lead_is_lost_without_a_new_stage_change(
+        self, client: TestClient, mint: Mint, schema: str
+    ) -> None:
+        lead = _new_lead(client, mint, AGENT_A)
+        token = mint(AGENT_A)
+        _patch(client, token, lead, {"stage_id": _stage_id(client, token, LOST), "lost_reason": "Precio"})
+        edited = _patch(client, token, lead, {"lost_reason": "Precio y ubicación"})
+        assert edited.status_code == 200 and edited.json()["lost_reason"] == "Precio y ubicación"
+        cleared = _patch(client, token, lead, {"lost_reason": "   "})  # blank is null
+        assert cleared.status_code == 200 and cleared.json()["lost_reason"] is None
+        assert len(_history(schema, lead, "cambio_etapa")) == 1  # only the move to lost is in the history
+
+    @pytest.mark.parametrize("stage", [None, 1, WON])  # unchanged (first stage), open, won
+    def test_a_reason_for_a_lead_that_is_not_lost_is_422_and_nothing_changes(
+        self, client: TestClient, mint: Mint, stage: int | None
+    ) -> None:
+        lead = _new_lead(client, mint, AGENT_A)
+        token = mint(AGENT_A)
+        body: dict[str, Any] = {"lost_reason": "Precio"}
+        if stage is not None:
+            body["stage_id"] = _stage_id(client, token, stage)
+        r = _patch(client, token, lead, body)
+        assert assert_problem(r, 422, "invalid")["title"] == "El motivo es solo para leads perdidos"
+        after = client.get(f"/api/v1/leads/{lead}", headers=auth(token)).json()
+        assert (after["stage_id"], after["lost_reason"]) == (_stage_id(client, token, 0), None)
+        # A null reason is fine anywhere: it says there is none.
+        assert _patch(client, token, lead, {"lost_reason": None}).status_code == 200
+
+    @pytest.mark.parametrize(
+        ("reason", "title"),
+        [
+            ("Caro\u0000", "Motivo: tiene un carácter inválido"),
+            ("x" * 501, "Motivo: hasta 500 caracteres"),
+        ],
+    )
+    def test_a_reason_that_cannot_be_stored_is_422(
+        self, client: TestClient, mint: Mint, reason: str, title: str
+    ) -> None:
+        lead = _new_lead(client, mint, AGENT_A)
+        token = mint(AGENT_A)
+        r = _patch(client, token, lead, {"stage_id": _stage_id(client, token, LOST), "lost_reason": reason})
+        assert assert_problem(r, 422, "invalid")["title"] == title
+        assert client.get(f"/api/v1/leads/{lead}", headers=auth(token)).json()["stage_id"] == _stage_id(
+            client, token, 0
+        )
+
+    def test_the_longest_reason_and_a_lone_surrogate(self, client: TestClient, mint: Mint) -> None:
+        lead = _new_lead(client, mint, AGENT_A)
+        token = mint(AGENT_A)
+        lost = _stage_id(client, token, LOST)
+        longest = _patch(client, token, lead, {"stage_id": lost, "lost_reason": "\U0001f600" * 500})  # code points
+        assert longest.status_code == 200 and len(longest.json()["lost_reason"]) == 500
+        # JSON accepts "\ud800" but psycopg cannot encode it to UTF-8 (sent raw: httpx cannot either).
+        r = client.patch(
+            f"/api/v1/leads/{lead}",
+            content='{"lost_reason": "x\\ud800"}',
+            headers={**auth(token), "Content-Type": "application/json"},
+        )
+        assert assert_problem(r, 422, "invalid")["title"] == "Motivo: tiene un carácter inválido"
+
+    def test_an_agent_cannot_give_a_reason_on_someone_elses_lead(self, client: TestClient, mint: Mint) -> None:
+        lead = _new_lead(client, mint, LEFT_A)
+        token = mint(AGENT_A)
+        r = _patch(client, token, lead, {"stage_id": _stage_id(client, token, LOST), "lost_reason": "Precio"})
+        assert_problem(r, 403, "forbidden")

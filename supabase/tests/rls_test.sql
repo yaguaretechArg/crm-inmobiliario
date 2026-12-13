@@ -208,6 +208,27 @@ select t.ok(exists (
   where i.lead_id = '40000000-0000-0000-0000-0000000000a2' and t.key = 'cambio_etapa'
     and i.author_id = '00000000-0000-0000-0000-0000000000a2' and i.details ? 'to_stage_id'), 'a stage change is logged in the history');
 
+-- Lost reason: only while the lead is in a `lost` stage; the history keeps it after the lead is reopened.
+update leads set lost_reason = 'No le alcanza' where id = '40000000-0000-0000-0000-0000000000a2';
+select t.ok((select lost_reason from leads where id = '40000000-0000-0000-0000-0000000000a2') is null,
+  'a lost reason is dropped while the lead is not in a lost stage (also through the Data API)');
+update leads set stage_id = (select id from stages where kind = 'lost'), lost_reason = '  No le dieron el crédito  '
+  where id = '40000000-0000-0000-0000-0000000000a2';
+select t.ok((select lost_reason from leads where id = '40000000-0000-0000-0000-0000000000a2') = 'No le dieron el crédito',
+  'moving to a lost stage keeps the reason, trimmed');
+select t.ok((select i.details ->> 'lost_reason' from interactions i join interaction_types t on t.id = i.type_id
+             where i.lead_id = '40000000-0000-0000-0000-0000000000a2' and t.key = 'cambio_etapa'
+             order by i.created_at desc, i.id desc limit 1) = 'No le dieron el crédito',
+  'the stage change to lost carries the reason in the history');
+select t.throws($$ update leads set lost_reason = repeat('x', 501) where id = '40000000-0000-0000-0000-0000000000a2' $$,
+  '23514', 'a lost reason is at most 500 characters');
+update leads set stage_id = (select id from stages where position = 1) where id = '40000000-0000-0000-0000-0000000000a2';
+select t.ok((select lost_reason from leads where id = '40000000-0000-0000-0000-0000000000a2') is null
+            and (select count(*) from interactions i join interaction_types t on t.id = i.type_id
+                 where i.lead_id = '40000000-0000-0000-0000-0000000000a2' and t.key = 'cambio_etapa'
+                   and i.details ->> 'lost_reason' = 'No le dieron el crédito') = 1,
+  'reopening drops the reason from the lead and the history keeps it');
+
 select t.throws($$ insert into interactions (lead_id, type_id, author_id, details)
   select '40000000-0000-0000-0000-0000000000a2', id, auth.uid(), '{}' from interaction_types where key = 'cambio_etapa' $$,
   '42501', 'system interaction types cannot be posted');

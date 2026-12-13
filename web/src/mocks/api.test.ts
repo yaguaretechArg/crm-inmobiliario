@@ -162,6 +162,51 @@ describe("módulo aguavista: lotes del master plan", () => {
   });
 });
 
+describe("motivo de pérdida", () => {
+  type Hist = { type: { key: string }; details: Record<string, unknown> };
+  const LOST = "org-solari:st-lost";
+  // A lead of its own (nobody else's tests count it), assigned to the agent.
+  const newLead = async () => {
+    const c = (await call<{ id: string }>(SOLARI_ADMIN, "POST", "/clients", { name: "Perdido Prueba", phone: `+595 979 ${Math.floor(Math.random() * 1e6).toString().padStart(6, "0")}` })).data;
+    return (await call<Lead>(SOLARI_ADMIN, "POST", "/leads", { client_id: c.id, channel: "web", operation: "compra", assigned_agent_id: SOLARI_AGENT })).data;
+  };
+  const patch = (lead: Lead, body: object, who = SOLARI_AGENT) => call<Lead & { title: string }>(who, "PATCH", `/leads/${lead.id}`, body);
+  const reasons = async (lead: Lead) =>
+    (await call<Hist[]>(SOLARI_AGENT, "GET", `/leads/${lead.id}/interactions`)).data.filter((i) => i.type.key === "cambio_etapa").map((i) => i.details.lost_reason ?? null).reverse();
+
+  it("pasar a Perdido guarda el motivo en el lead y en el historial; reabrir lo borra del lead", async () => {
+    const lead = await newLead();
+    const lost = await patch(lead, { stage_id: LOST, lost_reason: "  No le dieron el crédito  " });
+    expect([lost.status, lost.data.lost_reason]).toEqual([200, "No le dieron el crédito"]);
+    const reopened = await patch(lead, { stage_id: "org-solari:st-contacted" });
+    expect(reopened.data.lost_reason).toBeNull();
+    await patch(lead, { stage_id: LOST, lost_reason: "Se mudó" });
+    expect(await reasons(lead)).toEqual(["No le dieron el crédito", null, "Se mudó"]);
+  });
+
+  it("se edita estando en Perdido; vacío es null; con otra etapa es 422, como la API", async () => {
+    const lead = await newLead();
+    const bad = await patch(lead, { lost_reason: "Precio" });
+    expect([bad.status, bad.data.title]).toEqual([422, "El motivo es solo para leads perdidos"]);
+    expect((await patch(lead, { stage_id: "org-solari:st-won", lost_reason: "Precio" })).status).toBe(422);
+    await patch(lead, { stage_id: LOST, lost_reason: "Precio" });
+    expect((await patch(lead, { lost_reason: "Precio y ubicación" })).data.lost_reason).toBe("Precio y ubicación");
+    expect((await patch(lead, { lost_reason: "   " })).data.lost_reason).toBeNull();
+    expect(await reasons(lead)).toEqual(["Precio"]); // editing it is not a new stage change
+  });
+
+  it("rechaza el motivo que la API no puede guardar, y el asesor solo lo da en sus leads", async () => {
+    const lead = await newLead();
+    const title = async (reason: string) => (await patch(lead, { stage_id: LOST, lost_reason: reason })).data.title;
+    expect(await title("Caro\u0000")).toBe("Motivo: tiene un carácter inválido");
+    expect(await title("x\ud800")).toBe("Motivo: tiene un carácter inválido");
+    expect(await title("x".repeat(501))).toBe("Motivo: hasta 500 caracteres");
+    expect((await patch(lead, { stage_id: LOST, lost_reason: "\u{1F600}".repeat(500) })).status).toBe(200); // code points
+    expect((await patch(lead, { lost_reason: 5 })).status).toBe(422);
+    expect((await patch(lead, { lost_reason: "Precio" }, SOLARI_OTHER_AGENT)).status).toBe(403);
+  });
+});
+
 describe("permisos sobre leads", () => {
   const leadOf = async (agent: string) => (await call<Lead[]>(SOLARI_ADMIN, "GET", `/leads?agent_id=${agent}`)).data[0];
 

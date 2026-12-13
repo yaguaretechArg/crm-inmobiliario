@@ -133,6 +133,7 @@ function toLead(l: LeadRecord): Lead {
     created_at: l.created_at,
     updated_at: l.updated_at,
     last_interaction_at: l.last_interaction_at,
+    lost_reason: l.lost_reason ?? null,
   };
 }
 
@@ -256,7 +257,7 @@ const notText = (body: object, keys: string[]) =>
     const v = (body as Record<string, unknown>)[k];
     return v !== undefined && v !== null && typeof v !== "string";
   });
-const LEAD_IDS = ["unit_id", "development_id", "stage_id", "assigned_agent_id"];
+const LEAD_IDS = ["unit_id", "development_id", "stage_id", "assigned_agent_id", "lost_reason"];
 const CLIENT_TEXT = ["name", "phone", "email", "notes"];
 const INVALID_BODY = () => problem(422, "Revisá los datos enviados", "invalid");
 
@@ -277,6 +278,7 @@ const TEXT_LIMITS: Record<string, [label: string, max: number]> = {
   notes: ["Notas", 5000],
   note: ["Nota", 5000],
   body: ["Texto", 5000],
+  lost_reason: ["Motivo", 500],
   q: ["Búsqueda", 200],
   city: ["Ciudad", 200],
 };
@@ -494,8 +496,17 @@ export const handlers = [
       if (!l) return notFound();
       const raw = (await request.json()) as LeadPatch;
       if (notText(raw, LEAD_IDS)) return INVALID_BODY();
-      const body: LeadPatch = { ...raw, unit_id: blankToNull(raw.unit_id), development_id: blankToNull(raw.development_id), assigned_agent_id: blankToNull(raw.assigned_agent_id) };
-      for (const key of ["unit_id", "development_id", "assigned_agent_id"] as const) if (body[key] === undefined) delete body[key];
+      // Like the API, the text is checked before the permissions (FastAPI validates the body first).
+      const badReason = badText({ lost_reason: raw.lost_reason });
+      if (badReason) return badReason;
+      const body: LeadPatch = {
+        ...raw,
+        unit_id: blankToNull(raw.unit_id),
+        development_id: blankToNull(raw.development_id),
+        assigned_agent_id: blankToNull(raw.assigned_agent_id),
+        lost_reason: blankToNull(raw.lost_reason),
+      };
+      for (const key of ["unit_id", "development_id", "assigned_agent_id", "lost_reason"] as const) if (body[key] === undefined) delete body[key];
       const isAdmin = ctx.user.role === "admin";
       if (!isAdmin && l.assigned_agent_id !== ctx.user.id) return problem(403, "Solo podés editar los leads que tenés asignados", "forbidden");
       if (body.assigned_agent_id !== undefined && body.assigned_agent_id !== l.assigned_agent_id) {
@@ -515,11 +526,15 @@ export const handlers = [
       const unitId = patch.unit_id !== undefined ? patch.unit_id : l.unit_id;
       const devId = patch.development_id !== undefined ? patch.development_id : l.development_id;
       if (unitId && devId && db().units.find((u) => u.id === unitId)?.development_id !== devId) return problem(422, "La unidad no es de ese desarrollo", "invalid");
+      // The lost reason: only for a lead that ends up in a `lost` stage; leaving it clears the reason.
+      const lost = db().stages.find((s) => s.id === (patch.stage_id ?? l.stage_id))?.kind === "lost";
+      if (patch.lost_reason && !lost) return problem(422, "El motivo es solo para leads perdidos", "invalid");
+      if (!lost) patch.lost_reason = null;
       const from = l.stage_id;
       const fromAgent = l.assigned_agent_id;
       Object.assign(l, patch, { updated_at: nowIso() });
       if (body.stage_id && body.stage_id !== from)
-        logInteraction(l, "cambio_etapa", { body: null, details: { from_stage_id: from, to_stage_id: body.stage_id }, author_id: ctx.user.id, occurred_at: l.updated_at });
+        logInteraction(l, "cambio_etapa", { body: null, details: { from_stage_id: from, to_stage_id: body.stage_id, ...(l.lost_reason ? { lost_reason: l.lost_reason } : {}) }, author_id: ctx.user.id, occurred_at: l.updated_at });
       if (body.assigned_agent_id !== undefined && body.assigned_agent_id !== fromAgent)
         logInteraction(l, "reasignacion", { body: null, details: { from_agent: agentRef(fromAgent), to_agent: agentRef(body.assigned_agent_id) }, author_id: ctx.user.id, occurred_at: l.updated_at });
       save();
