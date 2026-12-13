@@ -99,6 +99,11 @@ def _stage(conn: Conn, raw: str) -> uuid.UUID:
     return stage
 
 
+def _is_lost(conn: Conn, stage: uuid.UUID) -> bool:
+    row = conn.execute("select kind from public.stages where id = %s", (stage,)).fetchone()
+    return row is not None and row["kind"] == "lost"
+
+
 def _check_property(unit_development: uuid.UUID | None, development: uuid.UUID | None) -> None:
     """A lead with a unit and a development: the unit must be one of the development's (contract),
     or the lead would show the unit and still be listed under another development."""
@@ -165,7 +170,7 @@ def update_lead(lead_id: str, body: LeadPatch, request: Request, caller: Caller 
     with _db(request).member_tx(caller) as conn:
         # Every member reads every lead (RLS), so "not visible" is another organization: 404.
         current = conn.execute(
-            "select unit_id, development_id, assigned_agent_id from public.leads where id = %s", (lid,)
+            "select unit_id, development_id, assigned_agent_id, stage_id from public.leads where id = %s", (lid,)
         ).fetchone()
         if current is None:
             raise not_found()
@@ -188,6 +193,13 @@ def update_lead(lead_id: str, body: LeadPatch, request: Request, caller: Caller 
         for key in ("channel", "operation"):
             if key in changes:
                 values[key] = changes[key]
+        if "lost_reason" in changes:
+            # Only for a lead that ends up lost (also to edit it there); leaving a lost stage clears it
+            # in the database (app.lead_lost_reason), so an old reason never shows on a reopened lead.
+            reason = changes["lost_reason"]
+            if reason is not None and not _is_lost(conn, values.get("stage_id", current["stage_id"])):
+                raise ApiProblem(422, "El motivo es solo para leads perdidos", "invalid")
+            values["lost_reason"] = reason
 
         # The property: check the values the lead ends up with, not only the ones sent.
         unit, dev = current["unit_id"], current["development_id"]

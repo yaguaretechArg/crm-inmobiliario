@@ -71,6 +71,7 @@ MAX_PHONE = 30
 MAX_EMAIL = 254
 MAX_TEXT = 5000
 MAX_SEARCH = 200
+MAX_LOST_REASON = 500
 
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+\Z")
 
@@ -242,6 +243,7 @@ class Lead(BaseModel):
     created_at: datetime
     updated_at: datetime
     last_interaction_at: datetime | None
+    lost_reason: str | None
 
 
 class ClientDetail(Client):
@@ -272,8 +274,16 @@ class LeadPatch(BaseModel):
     development_id: str | None = None
     channel: Channel | None = None
     operation: Operation | None = None
+    lost_reason: str | None = None
 
     _ids = field_validator("assigned_agent_id", "unit_id", "development_id")(_optional_id)
+
+    @field_validator("lost_reason")
+    @classmethod
+    def _lost_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return clean_text(value, "Motivo", MAX_LOST_REASON) or None
 
     @field_validator("stage_id")
     @classmethod
