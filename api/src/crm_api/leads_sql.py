@@ -15,6 +15,7 @@ from .schemas import Agent, Lead, LeadClient, PropertyRef, UserInputError, clean
 # The property of interest: the unit if there is one, else the development (same as the mock).
 SELECT = sql.SQL("""
 select l.id, l.channel, l.operation, l.stage_id, l.created_via, l.created_at, l.updated_at, l.last_interaction_at,
+       l.lost_reason,
        c.id as client_id, c.name as client_name, c.phone as client_phone,
        u.id as unit_id, u.title as unit_title,
        d.id as development_id, d.name as development_name,
@@ -49,6 +50,7 @@ def to_lead(row: dict[str, Any]) -> Lead:
         created_at=row["created_at"],
         updated_at=row["updated_at"],
         last_interaction_at=row["last_interaction_at"],
+        lost_reason=row["lost_reason"],
     )
 
 

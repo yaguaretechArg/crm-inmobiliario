@@ -145,6 +145,8 @@ export interface paths {
          *     Los leads que ya tenía conservan la asignación hasta que el admin los reasigne.
          *     Cada cambio de etapa y cada reasignación quedan en el historial del lead (interacciones `stage_change` y
          *     `assignment`); la reasignación no cuenta como contacto (`last_interaction_at` no cambia).
+         *     `lost_reason` (motivo de pérdida) solo se acepta si el lead queda en una etapa de tipo `lost` (si no, 422);
+         *     salir de esa etapa lo borra, y el historial guarda el motivo que se dio al pasar a Perdido.
          *      */
         patch: operations["updateLead"];
         trace?: never;
@@ -492,6 +494,8 @@ export interface components {
             development_id?: string | null;
             channel?: components["schemas"]["Channel"];
             operation?: components["schemas"]["Operation"];
+            /** @description Motivo de pérdida. Solo con una etapa de tipo `lost`; vacío = null */
+            lost_reason?: string | null;
         };
         Lead: {
             /** Format: uuid */
@@ -514,10 +518,13 @@ export interface components {
             updated_at: string;
             /** Format: date-time */
             last_interaction_at: string | null;
+            /** @description Motivo de pérdida; null si la etapa no es de tipo `lost` o no se cargó */
+            lost_reason: string | null;
         };
         /**
          * @description Qué guarda `details`: `none` nada; `amount` {amount, currency}; `financing` {plan_name?, down_payment,
-         *     installments, installment, currency}; `stage_change` {from_stage_id, to_stage_id} (solo la API);
+         *     installments, installment, currency}; `stage_change` {from_stage_id, to_stage_id, lost_reason?} (solo la API; `lost_reason` si pasó a una etapa
+         *     `lost` con motivo);
          *     `assignment` {from_agent, to_agent}, cada uno {id, name} o null si el lead estaba o quedó sin asignar
          *     (solo la API, al reasignar; guarda el nombre para nombrar a quien ya no está en la inmobiliaria;
          *     `name` es null si se borró el usuario del asesor).
