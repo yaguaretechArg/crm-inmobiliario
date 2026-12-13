@@ -17,7 +17,7 @@ Leé `README.md` y `docs/adr/001-multi-tenant.md` antes de tocar código.
 ## Ramas, commits y PR
 
 - **Una rama por tarea de ClickUp**, que sale de `stage` y se llama `<tipo>/<id de la tarea>-<descripción corta>` (por ejemplo `feat/1dff4uhgfy1-asistente-de-carga`; tipos: `feat`, `fix`, `chore`). Nada de ramas con el nombre de una sesión o de un thread.
-- **El PR va a `stage`**, con el link a la tarea de ClickUp. De `stage` salen las releases: se arma una release de `stage` a `main`. Nunca push directo a `stage` ni a `main`.
+- **El PR va a `stage`**, con el link a la tarea de ClickUp. De `stage` salen las releases: se arma una release de `stage` a `main`. Nunca push directo a `stage` ni a `main`. Como la rama por defecto del repo puede seguir siendo `main`, elegí siempre la base a mano: `git fetch origin stage && git switch -c <rama> origin/stage` y `gh pr create --base stage`.
 - **Commits y PR publicados desde la cuenta de GitHub de Yaguaretech**, en español, **sin nombrar a Claude** ni a ninguna herramienta (ni en el autor, ni en `Co-Authored-By`, ni en el texto del PR).
 
 ## Al cerrar algo decidido: actualizar el estado del proyecto
