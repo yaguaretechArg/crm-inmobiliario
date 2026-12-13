@@ -1,8 +1,8 @@
 # API (FastAPI en AWS Lambda)
 
 Servicio en Python (FastAPI) sobre el contrato `../docs/api/openapi-v1.yaml`. Sirve la base
-(JWT de Supabase, contexto de organización, transacción por pedido, errores) y las 23 operaciones
-del contrato:
+(JWT de Supabase, contexto de organización, transacción por pedido, errores) y 23 de las 24 operaciones
+del contrato (falta `createLeadProposal`):
 
 | Operación | Ruta |
 |---|---|
