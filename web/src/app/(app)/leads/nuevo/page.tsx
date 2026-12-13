@@ -7,7 +7,7 @@ import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { Avatar, Button, Card, CardHeader, Chips, ErrorBox, Field, Input, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
 import { Icon } from "@/components/ui/icon";
 import { assistantErrorText, missingText } from "@/components/domain/ai-proposal";
-import { ApiError, errorText, useAgents, useClientByPhone, useCreateClient, useCreateLead, useDevelopments, useHasModule, useLeadProposal, useMe, useUnits } from "@/lib/api/queries";
+import { ApiError, errorText, useAgents, useClientByPhone, useCreateClient, useCreateLead, useDevelopments, useHasModule, useInteractionTypes, useLeadProposal, useLogInteraction, useMe, useUnits } from "@/lib/api/queries";
 import { useDictation } from "@/lib/dictation";
 import type { Channel, LeadProposal, Operation } from "@/lib/api/types";
 import { CHANNEL_LABEL, money, UNIT_STATUS_LABEL } from "@/lib/format";
@@ -55,6 +55,9 @@ function NewLead() {
   const propose = useLeadProposal();
   const [aiText, setAiText] = useState("");
   const [aiSource, setAiSource] = useState<"pegado" | "dictado">("pegado");
+  const interactionTypes = useInteractionTypes();
+  const logInteraction = useLogInteraction();
+  const [aiTypeId, setAiTypeId] = useState("");
   const [aiMissing, setAiMissing] = useState<LeadProposal["missing"] | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const dictation = useDictation((phrase) => {
@@ -86,6 +89,7 @@ function NewLead() {
       setDevId(p.lead.development_id ?? "");
       setUnitId(p.lead.unit_id ?? "");
       setNote(p.interaction.body ?? "");
+      setAiTypeId(p.interaction.type_id);
       setAiMissing(p.missing);
       setTried(false);
     } catch (err) {
@@ -99,7 +103,7 @@ function NewLead() {
   const digits = phone.replace(/\D/g, "");
   const phoneError = tried && digits.length < 6 ? "Cargá un teléfono con característica" : aiMissing?.includes("client.phone") && digits.length < 6 ? "No estaba en la conversación: cargalo vos." : undefined;
   const nameError = tried && !existing && !name.trim() ? "¿Cómo se llama?" : aiMissing?.includes("client.name") && !existing && !name.trim() ? "No estaba en la conversación: cargalo vos." : undefined;
-  const busy = createClient.isPending || createLead.isPending;
+  const busy = createClient.isPending || createLead.isPending || logInteraction.isPending;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -125,8 +129,14 @@ function NewLead() {
         unit_id: unitId || null,
         assigned_agent_id: isAdmin ? assigned || null : undefined,
         created_via: aiMissing ? "ia" : undefined,
-        note: note.trim() || null,
+        // With the assistant the summary is logged with the kind of interaction it proposed (editable);
+        // by hand it stays the first note.
+        note: aiMissing && aiTypeId ? null : note.trim() || null,
       });
+      if (aiMissing && aiTypeId && note.trim()) {
+        // The lead already exists: if this fails, the summary can be added from its page.
+        await logInteraction.mutateAsync({ leadId: lead.id, body: { type_id: aiTypeId, body: note.trim() } }).catch(() => undefined);
+      }
       router.push(`/leads/${lead.id}`);
     } catch (err) {
       setError(errorText(err));
@@ -155,7 +165,7 @@ function NewLead() {
             {dictation.error && <p className="text-small text-negative">{dictation.error}</p>}
             {aiError && <ErrorBox>{aiError}</ErrorBox>}
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="primary" className="press" disabled={propose.isPending || !aiText.trim()} onClick={runAssistant}>
+              <Button type="button" variant="secondary" className="press" disabled={propose.isPending || !aiText.trim()} onClick={runAssistant}>
                 <Icon name="spark" size={14} />
                 {propose.isPending ? "Leyendo…" : "Armar la carga"}
               </Button>
@@ -166,7 +176,7 @@ function NewLead() {
               {!dictation.supported && <span className="text-small text-faint">Este navegador no dicta; usá el micrófono del teclado.</span>}
             </div>
             {aiMissing && (
-              <p className="anim-fade rounded-control border border-brand bg-brand-soft p-3 text-small" role="status">
+              <p className="anim-fade rounded-control border border-brand bg-brand-soft p-3 text-body" role="status">
                 {aiMissing.length ? `Revisá y completá: no encontramos ${missingText(aiMissing)}.` : "Armamos la carga. Revisala antes de guardar."} Nada se guarda hasta que toques «Crear».
               </p>
             )}
@@ -273,6 +283,17 @@ function NewLead() {
             </Field>
           )}
 
+          {aiMissing && (
+            <Field label="Cómo se registra" hint="El asistente propone el tipo; cambialo si no es ese.">
+              <Select value={aiTypeId} onChange={(e) => setAiTypeId(e.target.value)}>
+                {(interactionTypes.data ?? []).filter((t) => t.fields === "none").map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
           <Field label="Primera nota" hint="Queda como primera interacción del lead, con tu nombre.">
             <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Qué preguntó, qué le interesa, cuándo volver a llamar…" />
           </Field>

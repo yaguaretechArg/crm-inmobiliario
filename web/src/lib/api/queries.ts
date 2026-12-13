@@ -172,6 +172,22 @@ export function useCreateInteraction(leadId: string) {
   });
 }
 
+/** Logs an interaction on a lead that may have just been created (the lead id comes with the call). */
+export function useLogInteraction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ leadId, body }: { leadId: string; body: InteractionInput }) =>
+      unwrap(api.POST("/leads/{lead_id}/interactions", { params: { path: { lead_id: leadId } }, body })),
+    onSuccess: (_it, { leadId }) => {
+      qc.invalidateQueries({ queryKey: ["interactions", "lead", leadId] });
+      qc.invalidateQueries({ queryKey: ["lead", leadId] });
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      qc.invalidateQueries({ queryKey: ["interactions", "client"] });
+      qc.invalidateQueries({ queryKey: ["clients"] });
+    },
+  });
+}
+
 // ───────── catalog ─────────
 
 export const useDevelopments = (q: string) =>
