@@ -35,6 +35,8 @@ alter table public.profiles add column avatar_path text;
 create policy "users update their own profile" on public.profiles
   for update to authenticated
   using (id = (select auth.uid())) with check (id = (select auth.uid()));
+-- Supabase grants UPDATE on the whole table by default: revoke it, or the column grant limits nothing.
+revoke update on public.profiles from anon, authenticated;
 grant update (full_name, avatar_path) on public.profiles to authenticated;
 
 create function app.profiles_before_update() returns trigger

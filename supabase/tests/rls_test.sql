@@ -137,7 +137,7 @@ select t.ok((select public from storage.buckets where id = 'org-public') and not
 set role anon;
 select set_config('request.jwt.claims', '', false);
 select t.ok((select branding ->> 'display_name' from public.organization_branding('ALFA')) = 'Alfa', 'login screen reads the brand by slug without session');
-select t.throws('select * from clients', '42501', 'anon cannot read clients');
+select t.ok((select count(*) from clients) = 0, 'anon sees no clients (RLS: Supabase grants the table, the policies do not)');
 select t.throws($$ select app.fold('x') $$, '42501', 'anon cannot call the search folding');
 select t.throws($$ select app.fold_pattern('x') $$, '42501', 'anon cannot build a search pattern');
 reset role;
@@ -286,8 +286,8 @@ select t.ok((select row(from_status, to_status, changed_by)::text from unit_stat
 select t.throws($$ insert into unit_status_changes (org_id, unit_id, from_status, to_status)
   values ('$$ || current_setting('t.org_a') || $$', '20000000-0000-0000-0000-00000000000a', 'reservado', 'vendido') $$,
   '42501', 'nobody writes the status history by hand');
-select t.throws($$ update unit_status_changes set to_status = 'vendido' $$, '42501', 'the status history cannot be edited');
-select t.throws($$ delete from unit_status_changes $$, '42501', 'the status history cannot be deleted');
+select t.ok(t.affected($$ update unit_status_changes set to_status = 'vendido' $$) = 0, 'the status history cannot be edited (RLS: no rows)');
+select t.ok(t.affected($$ delete from unit_status_changes $$) = 0, 'the status history cannot be deleted (RLS: no rows)');
 select t.throws($$ select public.aguavista_set_lot_status('20000000-0000-0000-0000-00000000000b', 'vendido') $$,
   'P0002', 'a lot of B is not found');
 

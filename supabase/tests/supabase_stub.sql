@@ -57,3 +57,8 @@ create schema extensions;
 grant usage on schema extensions to anon, authenticated, service_role;
 grant select, insert, update, delete on storage.objects to authenticated;
 grant execute on all functions in schema storage to anon, authenticated, service_role;
+
+-- As in every Supabase project: new tables in public are fully granted to the API roles, so RLS
+-- is what limits them (a missing grant never protects anything there). A column-level grant only
+-- restricts after revoking the table-level one.
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
