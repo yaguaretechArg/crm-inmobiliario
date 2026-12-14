@@ -5,7 +5,7 @@ on:
   pull_request:
     paths: ["supabase/**", ".github/workflows/db.yml"]
   push:
-    branches: [main]
+    branches: [main, stage]
     paths: ["supabase/**", ".github/workflows/db.yml"]
 
 permissions:
