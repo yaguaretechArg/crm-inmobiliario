@@ -343,6 +343,18 @@ class Unit(BaseModel):
 # ───────── module: aguavista ─────────
 
 
+class PersonRef(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class StatusChange(BaseModel):
+    from_status: UnitStatus
+    to_status: UnitStatus
+    at: datetime
+    by: PersonRef | None
+
+
 class AguavistaLot(BaseModel):
     unit_id: uuid.UUID
     number: str
@@ -359,6 +371,7 @@ class AguavistaLot(BaseModel):
     approximate: bool
     open_lead_count: int
     cover_url: str | None
+    last_status_change: StatusChange | None
 
 
 class LotStatusInput(BaseModel):

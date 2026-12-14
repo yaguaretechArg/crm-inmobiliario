@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
@@ -160,6 +161,37 @@ class TestLots:
         assert r.json()["status"] == "reservado"
         with psycopg.connect(schema) as conn:
             assert conn.execute("select status from units where id = %s", (HOUSE,)).fetchone() == ("reservado",)
+
+    def test_each_status_change_keeps_who_and_when(
+        self, client: TestClient, mint: Mint, gamma: str, schema: str
+    ) -> None:
+        def lots() -> dict[str, dict[str, Any]]:
+            r = client.get("/api/v1/modules/aguavista/lots", headers=auth(mint(G_AGENT)))
+            assert r.status_code == 200, r.text
+            for row in r.json():
+                assert_schema(row, "AguavistaLot")
+            return {row["unit_id"]: row for row in r.json()}
+
+        before = lots()[HOUSE]["status"]
+        started = datetime.now(UTC) - timedelta(seconds=5)
+        r = client.patch(
+            f"/api/v1/modules/aguavista/lots/{HOUSE}", json={"status": "vendido"}, headers=auth(mint(G_ADMIN))
+        )
+        assert r.status_code == 200, r.text
+        change = r.json()["last_status_change"]
+        assert (change["from_status"], change["to_status"], change["by"]) == (
+            before,
+            "vendido",
+            {"id": str(G_ADMIN), "name": "Admin Gamma"},
+        )
+        assert datetime.fromisoformat(change["at"]) >= started
+        assert lots()[HOUSE]["last_status_change"] == change  # the list shows the same last change
+        assert lots()[LOT]["last_status_change"] is None  # never changed
+        # A change without a user (an import with the service role) has no author.
+        with psycopg.connect(schema, autocommit=True) as conn:
+            conn.execute("update units set status = 'disponible' where id = %s", (HOUSE,))
+        last = lots()[HOUSE]["last_status_change"]
+        assert (last["from_status"], last["to_status"], last["by"]) == ("vendido", "disponible", None)
 
     def test_an_invalid_status_is_422_and_a_unit_that_is_not_a_lot_is_404(
         self, client: TestClient, mint: Mint, gamma: str, crm: dict[str, str]

@@ -334,7 +334,7 @@ paths:
     patch:
       tags: [catálogo]
       operationId: updateAguavistaLot
-      summary: Cambia el estado del lote (actualiza `units.status`). Supuesto a validar con Solari - lo puede hacer cualquier miembro.
+      summary: Cambia el estado del lote (actualiza `units.status`). Supuesto a validar con Solari - lo puede hacer cualquier miembro. Cada cambio queda registrado con autor y fecha (`last_status_change`).
       requestBody:
         required: true
         content:
@@ -720,7 +720,7 @@ components:
 
     AguavistaLot:
       type: object
-      required: [unit_id, number, block, sector, kind, area_m2, price, currency, status, features, polygon, approximate, open_lead_count, cover_url]
+      required: [unit_id, number, block, sector, kind, area_m2, price, currency, status, features, polygon, approximate, open_lead_count, cover_url, last_status_change]
       properties:
         unit_id: { type: string }
         number: { type: string }
@@ -740,3 +740,23 @@ components:
         approximate: { type: boolean, description: Ubicación aproximada en el plano }
         open_lead_count: { type: integer }
         cover_url: { type: [string, "null"] }
+        last_status_change:
+          description: El último cambio de estado (quién y cuándo), o null si nunca cambió.
+          oneOf: [{ $ref: "#/components/schemas/StatusChange" }, { type: "null" }]
+
+    StatusChange:
+      type: object
+      required: [from_status, to_status, at, by]
+      properties:
+        from_status: { $ref: "#/components/schemas/UnitStatus" }
+        to_status: { $ref: "#/components/schemas/UnitStatus" }
+        at: { type: string, format: date-time }
+        by:
+          description: Quién lo cambió; null si fue una importación o se borró el usuario.
+          oneOf:
+            - type: object
+              required: [id, name]
+              properties:
+                id: { type: string }
+                name: { type: string }
+            - { type: "null" }
