@@ -11,7 +11,9 @@ create table public.unit_status_changes (
   to_status text not null,
   -- null for the service role (imports, migrations) or once the user is deleted.
   changed_by uuid references public.profiles (id) on delete set null,
-  changed_at timestamptz not null default now(),
+  -- clock_timestamp(), not now(): two changes in one transaction (a script, an import) must not tie,
+  -- or the "last change" would be picked at random.
+  changed_at timestamptz not null default clock_timestamp(),
   foreign key (unit_id, org_id) references public.units (id, org_id) on delete cascade
 );
 create index unit_status_changes_unit_idx on public.unit_status_changes (unit_id, changed_at desc);

@@ -426,12 +426,22 @@ update units set status = 'disponible' where id = '20000000-0000-0000-0000-00000
 select t.ok((select row(to_status, changed_by)::text from unit_status_changes where unit_id = '20000000-0000-0000-0000-00000000000a'
              order by changed_at desc, id desc limit 1) = '(disponible,)',
   'a change without a user is logged without author');
--- Deleting the author's user keeps the change, without author.
+-- Two changes in one transaction: the last one is the newest (clock_timestamp, no tie).
+begin;
+update units set status = 'vendido' where id = '20000000-0000-0000-0000-00000000000a';
 update units set status = 'reservado' where id = '20000000-0000-0000-0000-00000000000a';
+commit;
+select t.ok((select to_status from unit_status_changes where unit_id = '20000000-0000-0000-0000-00000000000a'
+             order by changed_at desc, id desc limit 1) = 'reservado'
+            and (select count(distinct changed_at) = count(*) from unit_status_changes
+                 where unit_id = '20000000-0000-0000-0000-00000000000a'),
+  'two changes in one transaction keep their order');
+-- Deleting the author's user keeps the change, without author.
+update units set status = 'disponible' where id = '20000000-0000-0000-0000-00000000000a';
 update unit_status_changes set changed_by = '00000000-0000-0000-0000-0000000000a3'
   where id = (select id from unit_status_changes order by changed_at desc, id desc limit 1);
 delete from auth.users where id = '00000000-0000-0000-0000-0000000000a3';
-select t.ok((select count(*) from unit_status_changes where unit_id = '20000000-0000-0000-0000-00000000000a') = 4
+select t.ok((select count(*) from unit_status_changes where unit_id = '20000000-0000-0000-0000-00000000000a') = 6
             and not exists (select 1 from unit_status_changes where changed_by = '00000000-0000-0000-0000-0000000000a3'),
   'deleting the author keeps the status change, without author');
 
