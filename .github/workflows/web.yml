@@ -1,10 +1,13 @@
-# Front (Next.js with the mock API): lint, types, tests and the generated contract types, on every PR
-# that touches the front or the contract. On main, pages.yml runs the same checks before publishing.
+# Front (Next.js with the mock API): lint, types, tests and the generated contract types. On main,
+# pages.yml runs the same checks before publishing.
+#
+# It runs on EVERY PR because `web` is a required check of `stage` (ruleset): a workflow skipped by a
+# `paths` filter never reports, and the PR waits forever. The job itself looks at what changed and
+# runs the checks only when the PR touches the front or the contract; otherwise it ends green.
 name: Front
 
 on:
   pull_request:
-    paths: ["web/**", "docs/api/**", ".github/workflows/web.yml"]
 
 permissions:
   contents: read
@@ -17,17 +20,43 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the PR's base, to see what changed
+      - name: ¿El PR toca el front o el contrato?
+        id: changes
+        working-directory: .
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # If the diff cannot be computed, run every check (fail closed).
+          if ! files="$(git diff --name-only "$BASE...$HEAD")"; then
+            echo "front=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if printf '%s\n' "$files" | grep -Eq '^(web/|docs/api/|\.github/workflows/web\.yml$)'; then
+            echo "front=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "front=false" >> "$GITHUB_OUTPUT"
+            echo "No front or contract changes: the checks are skipped and the job ends green."
+          fi
       - uses: pnpm/action-setup@v4
+        if: steps.changes.outputs.front == 'true'
         with:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
+        if: steps.changes.outputs.front == 'true'
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
+      - if: steps.changes.outputs.front == 'true'
+        run: pnpm install --frozen-lockfile
       - name: Tipos generados al día con el contrato
+        if: steps.changes.outputs.front == 'true'
         run: pnpm api:types && git diff --exit-code -- src/lib/api/schema.d.ts
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm test
+      - if: steps.changes.outputs.front == 'true'
+        run: pnpm lint
+      - if: steps.changes.outputs.front == 'true'
+        run: pnpm typecheck
+      - if: steps.changes.outputs.front == 'true'
+        run: pnpm test
