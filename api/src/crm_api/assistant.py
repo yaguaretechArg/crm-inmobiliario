@@ -13,6 +13,7 @@ time the assistant is used (ANTHROPIC_SECRET_ID), never kept in the Lambda's con
 import json
 import logging
 import threading
+import time
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Protocol
@@ -86,6 +87,10 @@ PRICES: dict[str, tuple[str, str, str, str]] = {
 # The answer is a short JSON (and some adaptive thinking at low effort): far below this.
 MAX_TOKENS = 4000
 CONNECT_S = 2.0
+# With less than this left for the call itself, it is not started (routes/ai.py uses the same floor).
+MIN_CALL_S = 3.0
+# Reading the key from Secrets Manager (first use in a Lambda), at most: it comes out of the call's time.
+SECRET_MAX_S = 5.0
 
 
 class AssistantUnavailable(Exception):
@@ -144,25 +149,31 @@ class ClaudeAssistant:
         self._client: anthropic.Anthropic | None = None
         self._lock = threading.Lock()
 
-    def _api_key(self) -> str:
+    def _api_key(self, deadline: float) -> str:
         if self._settings.anthropic_api_key:  # local development only (api/.env)
             return self._settings.anthropic_api_key
         if not self._settings.anthropic_secret_id:
             raise AssistantUnavailable("no ANTHROPIC_SECRET_ID nor ANTHROPIC_API_KEY configured")
+        # The read comes out of the same deadline as the call, and leaves the call its floor.
+        budget = min(SECRET_MAX_S, deadline - time.monotonic() - MIN_CALL_S)
+        if budget < 1:
+            raise AssistantUnavailable("no time left to read the Anthropic key")
+        connect = min(CONNECT_S, budget / 2)
         secrets = boto3.client(
             "secretsmanager",
-            config=Config(connect_timeout=CONNECT_S, read_timeout=3, retries={"max_attempts": 1}),
+            # total_max_attempts counts the first try: 1 means no retry (`max_attempts` would add one).
+            config=Config(connect_timeout=connect, read_timeout=budget - connect, retries={"total_max_attempts": 1}),
         )
         value = secrets.get_secret_value(SecretId=self._settings.anthropic_secret_id)["SecretString"]
         if not isinstance(value, str) or not value.strip():
             raise AssistantUnavailable("the Anthropic key secret is empty")
         return value.strip()
 
-    def _get_client(self) -> anthropic.Anthropic:
+    def _get_client(self, deadline: float) -> anthropic.Anthropic:
         with self._lock:
             if self._client is None:
                 try:
-                    key = self._api_key()
+                    key = self._api_key(deadline)
                 except AssistantUnavailable:
                     raise
                 except Exception as e:  # botocore errors: no permission, no secret, no network
@@ -172,7 +183,12 @@ class ClaudeAssistant:
             return self._client
 
     def propose(self, context: str, text: str, timeout_s: float) -> AssistantReply:
-        client = self._get_client()
+        # One deadline for everything this call does: reading the key (first use) and the request.
+        deadline = time.monotonic() + timeout_s
+        client = self._get_client(deadline)
+        left = deadline - time.monotonic()
+        if left < MIN_CALL_S:
+            raise AssistantUnavailable(f"only {left:.1f} s left for the call")
         try:
             response = client.messages.create(
                 model=self.model,
@@ -184,7 +200,7 @@ class ClaudeAssistant:
                 ],
                 messages=[{"role": "user", "content": text}],
                 output_config={"effort": "low", "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA}},
-                timeout=anthropic.Timeout(timeout_s, connect=min(CONNECT_S, timeout_s)),
+                timeout=anthropic.Timeout(left, connect=min(CONNECT_S, left)),
             )
         except anthropic.AuthenticationError as e:
             # A wrong, revoked or expired key: everything fails until someone rotates it.

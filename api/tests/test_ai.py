@@ -409,7 +409,7 @@ class TestClaudeAssistant:
 
     def _assistant(self, settings: Settings, create: Any) -> ClaudeAssistant:
         a = ClaudeAssistant(settings.model_copy(update={"anthropic_api_key": "sk-test"}))
-        client = a._get_client()
+        client = a._get_client(time.monotonic() + 10)
         assert client.max_retries == 0  # no SDK retries: the route gives it only the time left
         client.messages.create = create  # type: ignore[method-assign]
         return a
@@ -428,7 +428,7 @@ class TestClaudeAssistant:
         assert seen["messages"] == [{"role": "user", "content": "el texto"}]
         assert seen["system"][1] == {"type": "text", "text": "contexto", "cache_control": {"type": "ephemeral"}}
         assert seen["output_config"]["format"]["schema"] == assistant_module.OUTPUT_SCHEMA
-        assert seen["timeout"].read == 7.5 and seen["timeout"].connect == 2.0
+        assert 7.4 < seen["timeout"].read <= 7.5 and seen["timeout"].connect == 2.0  # what is left of 7.5 s
         assert reply.data == {"client_name": ""}
         assert reply.usage == TokenUsage(input=1000, output=200, cache_read=0, cache_write=5000)
 
@@ -488,22 +488,83 @@ class TestClaudeAssistant:
 
         monkeypatch.setattr(assistant_module.boto3, "client", lambda *a, **k: Secrets())
         a = ClaudeAssistant(settings.model_copy(update={"anthropic_secret_id": "crm-inmobiliario/anthropic-api-key"}))
-        assert a._get_client().api_key == "sk-from-secret"
-        a._get_client()
+        assert a._get_client(time.monotonic() + 10).api_key == "sk-from-secret"
+        a._get_client(time.monotonic() + 10)
         assert asked == ["crm-inmobiliario/anthropic-api-key"]  # read once per process
+
+    def test_reading_the_key_comes_out_of_the_calls_deadline(
+        self, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        configs: list[Any] = []
+
+        class SlowSecrets:
+            def get_secret_value(self, SecretId: str) -> dict[str, str]:
+                time.sleep(1.0)  # a slow Secrets Manager on the first use of a Lambda
+                return {"SecretString": "sk-x"}
+
+        def client(*a: Any, **k: Any) -> SlowSecrets:
+            configs.append(k["config"])
+            return SlowSecrets()
+
+        monkeypatch.setattr(assistant_module.boto3, "client", client)
+        seen: dict[str, Any] = {}
+        a = ClaudeAssistant(settings.model_copy(update={"anthropic_secret_id": "s"}))
+        real = a._get_client
+
+        def get(deadline: float) -> Any:
+            c = real(deadline)
+            c.messages.create = lambda **kw: (seen.update(kw), _response())[1]  # type: ignore[method-assign]
+            return c
+
+        monkeypatch.setattr(a, "_get_client", get)
+        a.propose("c", "t", 8.0)
+        # The second spent reading the key is not given to the call again.
+        assert 6.5 <= seen["timeout"].read <= 7.05
+        # The read itself: no retry, and bounded so the call keeps its floor.
+        [config] = configs
+        assert config.retries == {"total_max_attempts": 1}
+        assert config.connect_timeout + config.read_timeout <= assistant_module.SECRET_MAX_S
+
+    def test_too_little_time_after_reading_the_key_does_not_start_the_call(
+        self, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class SlowSecrets:
+            def get_secret_value(self, SecretId: str) -> dict[str, str]:
+                time.sleep(1.5)
+                return {"SecretString": "sk-x"}
+
+        monkeypatch.setattr(assistant_module.boto3, "client", lambda *a, **k: SlowSecrets())
+        a = ClaudeAssistant(settings.model_copy(update={"anthropic_secret_id": "s"}))
+        called: list[Any] = []
+        real = a._get_client
+
+        def get(deadline: float) -> Any:
+            c = real(deadline)
+            c.messages.create = lambda **kw: called.append(kw)  # type: ignore[method-assign]
+            return c
+
+        monkeypatch.setattr(a, "_get_client", get)
+        with pytest.raises(AssistantUnavailable):
+            a.propose("c", "t", 4.2)  # 4.2 s - 1.5 s reading the key < the 3 s floor
+        assert called == []
+        # With no room even to read the key, it is not read.
+        with pytest.raises(AssistantUnavailable):
+            ClaudeAssistant(settings.model_copy(update={"anthropic_secret_id": "s"}))._get_client(
+                time.monotonic() + 3.5
+            )
 
     def test_without_a_key_or_with_an_unreadable_secret_it_is_unavailable(
         self, settings: Settings, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         with pytest.raises(AssistantUnavailable):
-            ClaudeAssistant(settings)._get_client()
+            ClaudeAssistant(settings)._get_client(time.monotonic() + 10)
 
         def broken(*a: Any, **k: Any) -> Any:
             raise RuntimeError("AccessDeniedException")
 
         monkeypatch.setattr(assistant_module.boto3, "client", broken)
         with pytest.raises(AssistantUnavailable):
-            ClaudeAssistant(settings.model_copy(update={"anthropic_secret_id": "x"}))._get_client()
+            ClaudeAssistant(settings.model_copy(update={"anthropic_secret_id": "x"}))._get_client(time.monotonic() + 10)
 
 
 class TestHelpers:

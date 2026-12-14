@@ -13,7 +13,7 @@ Time budget of this route, below the Lambda timeout (template.yaml, 29 s). Each 
 |---------------------------------------------|--------------------------------|------------|
 | Fetch the JWKS (auth.py)                    | 5 s                            | 5 s        |
 | Reserve + read the catalog (one transaction) | pool wait 3 s + transaction 6 s | 9 s        |
-| Claude (key from Secrets Manager included)  | what is left, at most 20 s     | -          |
+| Claude, with the key's first read (5 s max) | what is left, at most 20 s     | -          |
 | Record the usage + build the proposal       | pool wait 3 s + transaction 6 s | 9 s        |
 | Margin                                      |                                | 1 s        |
 
@@ -30,6 +30,7 @@ from psycopg import sql
 
 from ..assistant import (
     CHANNELS,
+    MIN_CALL_S,
     OPERATIONS,
     AssistantFailed,
     AssistantUnavailable,
@@ -60,7 +61,7 @@ LAMBDA_TIMEOUT_S = 29
 MARGIN_S = 1.0
 TRANSACTION_WORST_S = POOL_WAIT_S + int(TRANSACTION_TIMEOUT.rstrip("s"))  # 9 s
 CLAUDE_MAX_S = 20.0
-CLAUDE_MIN_S = 3.0
+CLAUDE_MIN_S = MIN_CALL_S  # the assistant checks it again after reading the key
 
 LIMIT_REACHED = "Tu inmobiliaria llegó al tope de uso del asistente este mes"
 UNAVAILABLE = "El asistente no responde en este momento"
