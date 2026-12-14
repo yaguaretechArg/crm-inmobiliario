@@ -9,6 +9,7 @@ import { Icon } from "@/components/ui/icon";
 import { assistantErrorText, missingText } from "@/components/domain/ai-proposal";
 import { ApiError, errorText, useAgents, useClientByPhone, useCreateClient, useCreateLead, useDevelopments, useHasModule, useInteractionTypes, useLeadProposal, useLogInteraction, useMe, useUnits } from "@/lib/api/queries";
 import { useDictation } from "@/lib/dictation";
+import { keepPendingInteraction } from "@/lib/pending-interaction";
 import type { Channel, LeadProposal, Operation } from "@/lib/api/types";
 import { CHANNEL_LABEL, money, UNIT_STATUS_LABEL } from "@/lib/format";
 
@@ -134,8 +135,12 @@ function NewLead() {
         note: aiMissing && aiTypeId ? null : note.trim() || null,
       });
       if (aiMissing && aiTypeId && note.trim()) {
-        // The lead already exists: if this fails, the summary can be added from its page.
-        await logInteraction.mutateAsync({ leadId: lead.id, body: { type_id: aiTypeId, body: note.trim() } }).catch(() => undefined);
+        // The lead already exists: if this fails, the summary goes along to its page to be logged there.
+        try {
+          await logInteraction.mutateAsync({ leadId: lead.id, body: { type_id: aiTypeId, body: note.trim() } });
+        } catch {
+          keepPendingInteraction(lead.id, { type_id: aiTypeId, body: note.trim() });
+        }
       }
       router.push(`/leads/${lead.id}`);
     } catch (err) {

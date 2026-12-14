@@ -52,10 +52,10 @@ const localNow = () => {
  * quote or an offer, the plan for a financing proposal. The date defaults to now and can be
  * moved back for something that happened earlier (a call yesterday).
  */
-export function InteractionComposer({ leadId, types, disabled, onCreated }: { leadId: string; types: InteractionType[]; disabled?: boolean; onCreated: (id: string) => void }) {
+export function InteractionComposer({ leadId, types, disabled, onCreated, initial }: { leadId: string; types: InteractionType[]; disabled?: boolean; onCreated: (id: string) => void; initial?: { type_id: string; body: string } | null }) {
   const usable = types.filter((t) => !t.system);
-  const [typeId, setTypeId] = useState(usable[0]?.id ?? "");
-  const [body, setBody] = useState("");
+  const [typeId, setTypeId] = useState(initial && usable.some((t) => t.id === initial.type_id) ? initial.type_id : (usable[0]?.id ?? ""));
+  const [body, setBody] = useState(initial?.body ?? "");
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState<(typeof CURRENCIES)[number]>("USD");
   const [down, setDown] = useState("");
