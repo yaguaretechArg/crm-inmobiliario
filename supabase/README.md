@@ -19,6 +19,7 @@ del JWT y alta de organizaciones. Ver `../docs/adr/001-multi-tenant.md`.
 | `20261210000100_accent_insensitive_search.sql` | Extensión `unaccent` (schema `extensions`), `app.fold()` y `app.fold_pattern()`: la búsqueda libre de la API ignora mayúsculas y tildes («lucia» encuentra «Lucía»). |
 | `20261213000100_lead_lost_reason.sql` | `leads.lost_reason` (motivo de pérdida, hasta 500 caracteres) y `app.lead_lost_reason()`: solo vive mientras el lead está en una etapa `lost`, y el `cambio_etapa` lo guarda en el historial. |
 | `20261214000100_unit_status_changes.sql` | `unit_status_changes`: cada cambio de estado de una unidad (disponible, reservado, vendido) con quién y cuándo, escrito por un trigger. Solo lectura para los miembros. |
+| `20261215000100_profile_avatar.sql` | Bucket privado `avatars` (JPG, PNG o WebP hasta 2 MB) con la foto de cada usuario en `<org_id>/<user_id>/avatar`, `profiles.avatar_path`, y la edición del propio nombre y foto. |
 
 ## Reglas que aplica la base
 
@@ -50,6 +51,11 @@ del JWT y alta de organizaciones. Ver `../docs/adr/001-multi-tenant.md`.
   quién y cuándo), por cualquier camino: la función de Aguavista, la Data API o una importación
   (esta última, sin autor). Nadie lo escribe ni lo borra a mano.
 - Módulos, membresías y organizaciones se escriben solo con el service role (alta).
+- Foto de perfil: cada usuario sube, reemplaza y borra solo la suya (`avatars`, ruta fija
+  `<org_id>/<user_id>/avatar`) y la ven los miembros de su inmobiliaria. Storage aplica el tope de
+  2 MB y los tipos permitidos, pero el tipo lo declara quien sube (no mira el contenido). Cada
+  usuario edita solo su nombre y su foto (`profiles.avatar_path`, y solo su propia ruta); el email no.
+  La API devuelve la ruta y el front firma las URLs con la sesión (`web/src/lib/avatars.ts`).
 
 ## Hook del JWT
 

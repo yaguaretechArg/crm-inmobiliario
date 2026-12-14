@@ -16,7 +16,7 @@ export const DB_VERSION = 8; // 7: the «Cambio de asesor» system type; 8: phon
 export type OrgRecord = { id: string; slug: string; name: string; branding: Branding; phone_country: string | null };
 export type ModuleRecord = { org_id: string; key: ModuleKey; enabled: boolean; config: Record<string, unknown> };
 /** `active: false` is a membership that was turned off (the person left the agency). */
-export type UserRecord = { id: string; org_id: string; name: string; email: string; role: Role; active?: boolean };
+export type UserRecord = { id: string; org_id: string; name: string; email: string; role: Role; active?: boolean; avatar_path?: string | null };
 export type UnitStatusChangeRecord = {
   org_id: string;
   unit_id: string;
@@ -120,6 +120,9 @@ export type MockDb = {
   /** Who changed the status of a unit and when, like the API's unit_status_changes. Optional: a db
    *  saved in the browser before it existed lacks it, and starts empty (no DB_VERSION bump). */
   unit_status_changes?: UnitStatusChangeRecord[];
+  /** The demo's stand-in for the private Storage bucket `avatars`: path → data URL (lib/avatars.ts).
+   *  Optional for the same reason as above. */
+  avatars?: Record<string, string>;
   interaction_types: InteractionTypeRecord[];
   interactions: InteractionRecord[];
 };
