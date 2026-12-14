@@ -5,7 +5,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import { BoardSkeleton, filterAgents, filtersFromParams, filtersToQuery, LeadCard, LeadFiltersBar, StagePill, isStale } from "@/components/domain/leads";
-import { Avatar, ButtonLink, Card, EmptyState, ErrorBox, PageHeader, Pill, Spinner } from "@/components/ui";
+import { ButtonLink, Card, EmptyState, ErrorBox, PageHeader, Pill, Spinner } from "@/components/ui";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { Icon } from "@/components/ui/icon";
 import { errorText, useAgents, useDevelopments, useLeads, useMe, useStages, useUpdateLead, type LeadFilters } from "@/lib/api/queries";
 import type { Lead, Stage } from "@/lib/api/types";
@@ -293,7 +294,7 @@ function LeadTable({ leads, stageById }: { leads: Lead[]; stageById: Map<string,
                   <td className="px-3 py-2.5">
                     {l.assigned_agent ? (
                       <span className="flex items-center gap-2">
-                        <Avatar name={l.assigned_agent.name} size={22} /> {l.assigned_agent.name}
+                        <UserAvatar person={l.assigned_agent} size={22} /> {l.assigned_agent.name}
                       </span>
                     ) : (
                       <Pill tone="warn">Sin asignar</Pill>

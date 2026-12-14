@@ -2,7 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 
-import { Avatar, Button, Chips, EmptyState, ErrorBox, Field, Input, Select, Textarea } from "@/components/ui";
+import { Button, Chips, EmptyState, ErrorBox, Field, Input, Select, Textarea } from "@/components/ui";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { errorText, useCreateInteraction } from "@/lib/api/queries";
 import type { Interaction, InteractionType, Stage } from "@/lib/api/types";
@@ -224,7 +225,7 @@ export function InteractionTimeline({ items, stages, fresh, showLead = false }: 
                     <strong className="font-medium text-text">{it.type.name}</strong>
                     {it.author && (
                       <span className="flex items-center gap-1">
-                        <Avatar name={it.author.name} size={16} /> {it.author.name}
+                        <UserAvatar person={it.author} size={16} /> {it.author.name}
                       </span>
                     )}
                   </>

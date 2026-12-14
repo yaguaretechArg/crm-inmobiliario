@@ -6,7 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-import { Avatar } from "@/components/ui";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { Icon } from "@/components/ui/icon";
 import type { Me } from "@/lib/api/types";
 import { DEMO_AUTH, signOut } from "@/lib/auth";
@@ -133,7 +133,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
         <p className="px-2.5 text-[10.5px] text-[var(--nav-text)] opacity-70">powered by Yaguaretech</p>
         <M.Root>
           <M.Trigger className="flex w-full items-center gap-2.5 rounded-control p-1.5 text-left hover:bg-[var(--nav-hover)]">
-            <Avatar name={me.user.name} />
+            <UserAvatar person={me.user} />
             <span className="min-w-0">
               <span className="block truncate text-[13.5px] font-medium text-[var(--nav-strong)]">{me.user.name}</span>
               <span className="block truncate text-small text-[var(--nav-text)]">{ROLE[me.user.role]}</span>
@@ -142,6 +142,9 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           <M.Portal>
             <M.Content side="top" align="start" sideOffset={6} className="menu-in z-50 min-w-[200px] rounded-control border border-border bg-surface p-1 shadow-lg">
               <div className="px-2 py-1.5 text-small text-muted">{me.user.email}</div>
+              <M.Item onSelect={() => router.push("/perfil")} className="flex cursor-pointer items-center gap-2 rounded-[5px] px-2 py-1.5 text-[13.5px] outline-none data-[highlighted]:bg-active">
+                <Icon name="user" /> Mi perfil
+              </M.Item>
               {!DEMO_AUTH && (
                 <M.Item onSelect={() => router.push("/crear-contrasena")} className="flex cursor-pointer items-center gap-2 rounded-[5px] px-2 py-1.5 text-[13.5px] outline-none data-[highlighted]:bg-active">
                   <Icon name="lock" /> Cambiar contraseña
