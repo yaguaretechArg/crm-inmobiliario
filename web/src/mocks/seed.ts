@@ -17,6 +17,14 @@ export type OrgRecord = { id: string; slug: string; name: string; branding: Bran
 export type ModuleRecord = { org_id: string; key: ModuleKey; enabled: boolean; config: Record<string, unknown> };
 /** `active: false` is a membership that was turned off (the person left the agency). */
 export type UserRecord = { id: string; org_id: string; name: string; email: string; role: Role; active?: boolean };
+export type UnitStatusChangeRecord = {
+  org_id: string;
+  unit_id: string;
+  from_status: UnitRecord["status"];
+  to_status: UnitRecord["status"];
+  changed_by: string | null;
+  changed_at: string;
+};
 export type StageRecord = { id: string; org_id: string; name: string; position: number; kind: "open" | "won" | "lost" };
 export type ClientRecord = {
   id: string;
@@ -109,6 +117,9 @@ export type MockDb = {
   developments: DevelopmentRecord[];
   units: UnitRecord[];
   aguavista_lots: AguavistaLotRecord[];
+  /** Who changed the status of a unit and when, like the API's unit_status_changes. Optional: a db
+   *  saved in the browser before it existed lacks it, and starts empty (no DB_VERSION bump). */
+  unit_status_changes?: UnitStatusChangeRecord[];
   interaction_types: InteractionTypeRecord[];
   interactions: InteractionRecord[];
 };

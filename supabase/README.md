@@ -18,6 +18,7 @@ del JWT y alta de organizaciones. Ver `../docs/adr/001-multi-tenant.md`.
 | `20261205000400_catalog_api.sql` | Bucket público `org-public` (fotos del catálogo, carpeta por organización), `developments.source_ref` para importar sin duplicar, y políticas de escritura del catálogo separadas por comando. |
 | `20261210000100_accent_insensitive_search.sql` | Extensión `unaccent` (schema `extensions`), `app.fold()` y `app.fold_pattern()`: la búsqueda libre de la API ignora mayúsculas y tildes («lucia» encuentra «Lucía»). |
 | `20261213000100_lead_lost_reason.sql` | `leads.lost_reason` (motivo de pérdida, hasta 500 caracteres) y `app.lead_lost_reason()`: solo vive mientras el lead está en una etapa `lost`, y el `cambio_etapa` lo guarda en el historial. |
+| `20261214000100_unit_status_changes.sql` | `unit_status_changes`: cada cambio de estado de una unidad (disponible, reservado, vendido) con quién y cuándo, escrito por un trigger. Solo lectura para los miembros. |
 
 ## Reglas que aplica la base
 
@@ -45,6 +46,9 @@ del JWT y alta de organizaciones. Ver `../docs/adr/001-multi-tenant.md`.
   tildes (`ñ` es `n`, `ü` es `u`), con los comodines escapados después de plegar (`unaccent`
   convierte `％` en `%`). El mock (`includes` en `web/src/mocks/handlers.ts`) pliega igual.
 - Las filas de un módulo (`aguavista_lots`) no se ven si la organización no lo tiene activo.
+- Cada cambio de estado de una unidad queda en `unit_status_changes` (estado anterior y nuevo,
+  quién y cuándo), por cualquier camino: la función de Aguavista, la Data API o una importación
+  (esta última, sin autor). Nadie lo escribe ni lo borra a mano.
 - Módulos, membresías y organizaciones se escriben solo con el service role (alta).
 
 ## Hook del JWT
