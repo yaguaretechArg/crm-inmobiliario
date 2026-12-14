@@ -296,12 +296,30 @@ select t.throws($$ insert into storage.objects (bucket_id, name) values ('org-fi
   '42501', 'agents cannot upload files');
 select t.throws($$ insert into storage.objects (bucket_id, name) values ('org-public', '$$ || current_setting('t.org_a') || $$/units/x.jpg') $$,
   '42501', 'agents cannot upload catalog photos');
+
+-- Profile photo: each user writes only their own, at <org>/<user>/avatar; members read it.
+select t.ok(t.affected($$ insert into storage.objects (bucket_id, name) values ('avatars', '$$ || current_setting('t.org_a') || $$/00000000-0000-0000-0000-0000000000a2/avatar') $$) = 1,
+  'a user uploads their own avatar');
+select t.throws($$ insert into storage.objects (bucket_id, name) values ('avatars', '$$ || current_setting('t.org_a') || $$/00000000-0000-0000-0000-0000000000a1/avatar') $$,
+  '42501', 'a user cannot upload the avatar of someone else');
+select t.throws($$ insert into storage.objects (bucket_id, name) values ('avatars', '$$ || current_setting('t.org_a') || $$/00000000-0000-0000-0000-0000000000a2/otra.png') $$,
+  '42501', 'the avatar has one fixed name: no other files in the folder');
+select t.ok(t.affected($$ update profiles set full_name = '  Agente Uno  ', avatar_path = '$$ || current_setting('t.org_a') || $$/00000000-0000-0000-0000-0000000000a2/avatar' where id = '00000000-0000-0000-0000-0000000000a2' $$) = 1
+            and (select full_name from profiles where id = '00000000-0000-0000-0000-0000000000a2') = 'Agente Uno',
+  'a user edits their own name (trimmed) and photo');
+select t.throws($$ update profiles set avatar_path = '$$ || current_setting('t.org_a') || $$/00000000-0000-0000-0000-0000000000a1/avatar' where id = '00000000-0000-0000-0000-0000000000a2' $$,
+  '23514', 'the photo can only be the user''s own path');
+select t.ok(t.affected($$ update profiles set full_name = 'Otro' where id = '00000000-0000-0000-0000-0000000000a1' $$) = 0, 'a user cannot edit the profile of someone else');
+select t.throws($$ update profiles set email = 'x@y.z' where id = '00000000-0000-0000-0000-0000000000a2' $$, '42501', 'the email is not edited from the profile');
 reset role;
 
 -- ───────── admin of A ─────────
 
 select t.login('00000000-0000-0000-0000-0000000000a1');
 set role authenticated;
+select t.ok((select count(*) from storage.objects where bucket_id = 'avatars') = 1
+            and (select avatar_path from profiles where id = '00000000-0000-0000-0000-0000000000a2') is not null,
+  'members see the photo of a teammate');
 select set_config('t.last_a2', (select last_interaction_at::text from leads where id = '40000000-0000-0000-0000-0000000000a2'), false);
 select t.ok(t.affected($$ update leads set assigned_agent_id = '00000000-0000-0000-0000-0000000000a3' where id = '40000000-0000-0000-0000-0000000000a2' $$) = 1,
   'admin reassigns a lead');
@@ -360,6 +378,7 @@ select t.throws($$ insert into aguavista_lots (unit_id, org_id, number, block, s
 select t.ok((select count(*) from clients) = 1 and (select count(*) from leads) = 1, 'B sees only its own data');
 select t.ok((select count(*) from unit_status_changes) = 0, 'B does not see the status history of A');
 select t.ok((select count(*) from storage.objects) = 0, 'B does not see files of A');
+select t.ok((select count(*) from storage.objects where bucket_id = 'avatars') = 0, 'B does not see the avatars of A');
 select t.throws($$ select public.aguavista_set_lot_status('20000000-0000-0000-0000-00000000000b', 'vendido') $$,
   'P0002', 'the module function answers not found when the module is off');
 reset role;

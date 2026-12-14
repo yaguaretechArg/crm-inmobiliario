@@ -19,7 +19,7 @@ select l.id, l.channel, l.operation, l.stage_id, l.created_via, l.created_at, l.
        c.id as client_id, c.name as client_name, c.phone as client_phone,
        u.id as unit_id, u.title as unit_title,
        d.id as development_id, d.name as development_name,
-       p.id as agent_id, p.full_name as agent_name, m.role as agent_role
+       p.id as agent_id, p.full_name as agent_name, m.role as agent_role, p.avatar_path as agent_avatar
 from public.leads l
 join public.clients c on c.id = l.client_id
 left join public.units u on u.id = l.unit_id
@@ -37,7 +37,9 @@ def to_lead(row: dict[str, Any]) -> Lead:
         prop = PropertyRef(kind="development", id=row["development_id"], label=row["development_name"])
     agent = None
     if row["agent_id"] is not None:
-        agent = Agent(id=row["agent_id"], name=row["agent_name"], role=row["agent_role"])
+        agent = Agent(
+            id=row["agent_id"], name=row["agent_name"], role=row["agent_role"], avatar_path=row["agent_avatar"]
+        )
     return Lead(
         id=row["id"],
         client=LeadClient(id=row["client_id"], name=row["client_name"], phone=row["client_phone"]),

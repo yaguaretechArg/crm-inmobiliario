@@ -37,7 +37,7 @@ def list_agents(request: Request, caller: Caller = Depends(get_caller)) -> list[
         # Members who left (active = false) are not offered: they cannot get new leads.
         rows = conn.execute(
             """
-            select p.id, p.full_name as name, m.role
+            select p.id, p.full_name as name, m.role, p.avatar_path
             from public.memberships m join public.profiles p on p.id = m.user_id
             where m.org_id = app.org_id() and m.active
             order by p.full_name

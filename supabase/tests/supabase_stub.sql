@@ -36,7 +36,9 @@ grant usage on schema auth to anon, authenticated, service_role, supabase_auth_a
 grant execute on all functions in schema auth to anon, authenticated, service_role, supabase_auth_admin;
 
 create schema storage;
-create table storage.buckets (id text primary key, name text not null, public boolean default false);
+-- The columns Supabase has for the per-bucket limits (Storage enforces them on upload).
+create table storage.buckets (id text primary key, name text not null, public boolean default false,
+  file_size_limit bigint, allowed_mime_types text[]);
 create table storage.objects (
   id uuid primary key default gen_random_uuid(),
   bucket_id text references storage.buckets (id),

@@ -26,6 +26,7 @@ export type ClientDetail = S["ClientDetail"];
 export type PropertyRef = S["PropertyRef"];
 export type LeadInput = S["LeadInput"];
 export type LeadPatch = S["LeadPatch"];
+export type MePatch = S["MePatch"];
 export type Lead = S["Lead"];
 export type Development = S["Development"];
 export type DevelopmentDetail = S["DevelopmentDetail"];

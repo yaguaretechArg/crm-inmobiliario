@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM inmobiliario — API v1
-  version: 0.3.5
+  version: 0.3.6
   description: |
     Contrato entre el front (Next.js) y la API (FastAPI en Lambda).
 
@@ -60,6 +60,23 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/NoMembership" }
+    patch:
+      tags: [sesión]
+      operationId: updateMe
+      summary: El usuario edita su propio nombre y su foto. El email no se edita desde acá.
+      description: |
+        La foto se sube antes, desde el front, directo a Supabase Storage: bucket privado `avatars`, ruta fija
+        `<org_id>/<user_id>/avatar` (reemplazar pisa el archivo), JPG, PNG o WebP hasta 2 MB (los límites los
+        aplica Storage). Después se guarda su ruta acá. Para mostrarla, el front firma las URLs con la sesión del
+        usuario (`createSignedUrls`); la API devuelve solo la ruta, así un listado no hace llamadas extra a Storage.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MePatch" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoMembership" }
+        "422": { $ref: "#/components/responses/Invalid" }
 
   /stages:
     get:
@@ -401,14 +418,21 @@ components:
       properties:
         user:
           type: object
-          required: [id, name, email, role]
+          required: [id, name, email, role, avatar_path]
           properties:
             id: { type: string, format: uuid }
             name: { type: string }
             email: { type: string, format: email }
             role: { $ref: "#/components/schemas/Role" }
+            avatar_path: { type: [string, "null"], description: "Ruta de la foto en el bucket `avatars` (el front firma la URL); null si no tiene" }
         organization: { $ref: "#/components/schemas/Organization" }
         modules: { type: array, items: { $ref: "#/components/schemas/ActiveModule" } }
+
+    MePatch:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200, description: "Recortado; vacío o solo espacios, 422" }
+        avatar_path: { type: [string, "null"], description: "Solo `<org_id>/<user_id>/avatar` del propio usuario, ya subida (si no, 422); null saca la foto" }
 
     Stage:
       type: object
@@ -421,11 +445,12 @@ components:
 
     Agent:
       type: object
-      required: [id, name, role]
+      required: [id, name, role, avatar_path]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         role: { $ref: "#/components/schemas/Role" }
+        avatar_path: { type: [string, "null"], description: "Ruta de la foto en el bucket `avatars` (el front firma la URL); null si no tiene" }
 
     ClientInput:
       type: object
