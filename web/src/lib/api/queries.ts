@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
-import type { AguavistaLot, Channel, ClientInput, ClientPatch, Interaction, InteractionInput, LeadInput, LeadPatch, ModuleKey, Problem, UnitKind, UnitStatus } from "./types";
+import type { AguavistaLot, Channel, ClientInput, ClientPatch, Interaction, InteractionInput, LeadInput, LeadPatch, LeadProposalInput, ModuleKey, Problem, UnitKind, UnitStatus } from "./types";
 
 /** Data hooks over the typed client. Every call goes through the contract (openapi-v1.yaml). */
 
@@ -134,6 +134,11 @@ export function useCreateLead() {
   });
 }
 
+// ───────── module: ai_assistant ─────────
+
+/** Asks the assistant to read a pasted or dictated text. It only proposes: nothing is saved. */
+export const useLeadProposal = () => useMutation({ mutationFn: (body: LeadProposalInput) => unwrap(api.POST("/ai/lead-proposals", { body })) });
+
 // ───────── interactions ─────────
 
 export const useInteractionTypes = () =>
@@ -159,6 +164,22 @@ export function useCreateInteraction(leadId: string) {
     mutationFn: (body: InteractionInput) => unwrap(api.POST("/leads/{lead_id}/interactions", { params: { path: { lead_id: leadId } }, body })),
     onSuccess: (it: Interaction) => {
       qc.setQueryData<Interaction[]>(["interactions", "lead", leadId], (prev) => (prev ? [it, ...prev].sort((a, b) => b.occurred_at.localeCompare(a.occurred_at)) : prev));
+      qc.invalidateQueries({ queryKey: ["lead", leadId] });
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      qc.invalidateQueries({ queryKey: ["interactions", "client"] });
+      qc.invalidateQueries({ queryKey: ["clients"] });
+    },
+  });
+}
+
+/** Logs an interaction on a lead that may have just been created (the lead id comes with the call). */
+export function useLogInteraction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ leadId, body }: { leadId: string; body: InteractionInput }) =>
+      unwrap(api.POST("/leads/{lead_id}/interactions", { params: { path: { lead_id: leadId } }, body })),
+    onSuccess: (_it, { leadId }) => {
+      qc.invalidateQueries({ queryKey: ["interactions", "lead", leadId] });
       qc.invalidateQueries({ queryKey: ["lead", leadId] });
       qc.invalidateQueries({ queryKey: ["leads"] });
       qc.invalidateQueries({ queryKey: ["interactions", "client"] });

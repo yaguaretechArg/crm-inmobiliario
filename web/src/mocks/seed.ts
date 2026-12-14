@@ -10,7 +10,7 @@ import solari from "./fixtures/solari.json";
  * - Solari Bienes Raíces: catalog surveyed from its website, the `aguavista` module on.
  * - Inmobiliaria Río Claro: fictitious demo organization, no optional modules.
  */
-export const DB_VERSION = 8; // 7: the «Cambio de asesor» system type; 8: phone_country per organization
+export const DB_VERSION = 9; // 7: the «Cambio de asesor» system type; 8: phone_country per organization; 9: the `ai_assistant` module for Solari
 
 /** `phone_country`: calling code without "+" used to normalize client phones (organizations.phone_country). */
 export type OrgRecord = { id: string; slug: string; name: string; branding: Branding; phone_country: string | null };
@@ -302,6 +302,7 @@ function rawSeed(): MockDb {
         // The plan is data (fixtures/solari.json → aguavista_plan), shared with the catalog import.
         config: solari.aguavista_plan,
       },
+      { org_id: ORG_SOLARI, key: "ai_assistant", enabled: true, config: {} },
     ],
     users: USERS,
     stages: [...stagesFor(ORG_SOLARI), ...stagesFor(ORG_DEMO)],

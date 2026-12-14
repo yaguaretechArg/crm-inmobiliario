@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM inmobiliario — API v1
-  version: 0.3.6
+  version: 0.4.0
   description: |
     Contrato entre el front (Next.js) y la API (FastAPI en Lambda).
 
@@ -16,7 +16,7 @@ info:
     ruta con sesión.
 
     **Módulos por organización.** Los módulos opcionales (`aguavista`, y a futuro `chatbot`,
-    `meta_inbox`, `public_lots`) se activan en `organization_modules`. Sus rutas responden
+    `meta_inbox`, `public_lots`, `ai_assistant`) se activan en `organization_modules`. Sus rutas responden
     **404** si la organización no tiene el módulo activo.
 
     **Errores** en `application/problem+json` (`Problem`). Además de las respuestas de cada operación,
@@ -37,6 +37,7 @@ tags:
   - name: leads
   - name: interacciones
   - name: catálogo
+  - name: ia
 
 paths:
   /public/organizations/{slug}/branding:
@@ -258,6 +259,33 @@ paths:
           content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Interaction" } } } }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /ai/lead-proposals:
+    post:
+      tags: [ia]
+      operationId: createLeadProposal
+      summary: Asistente de carga. Lee una conversación pegada o un resumen dictado y propone cliente, lead e interacción. **Nunca guarda nada.**
+      description: |
+        Módulo `ai_assistant` (404 si la organización no lo tiene). La propuesta es solo una sugerencia: el
+        front la muestra editable y, al confirmar el asesor, guarda con `POST /clients` (si no existe),
+        `POST /leads` (con `created_via = ia`) y la interacción de `POST /leads/{id}/interactions`.
+
+        El asistente arma el prompt con los datos de la organización (etapas, tipos de interacción y
+        catálogo); no hay textos de ningún cliente en el código. Lo que no encuentra en el texto va en
+        `missing` y queda en `null`: **no inventa** teléfonos, nombres ni inmuebles.
+
+        Registra el uso (tokens y costo) por organización. Si la organización llegó a su tope responde
+        **429** con `code = ai_limit_reached`; si el proveedor de IA falla, **503** con `code = ai_unavailable`.
+        En los dos casos el front ofrece cargar con el formulario.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LeadProposalInput" } } }
+      responses:
+        "200": { description: Propuesta, content: { application/json: { schema: { $ref: "#/components/schemas/LeadProposal" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+        "429": { description: "La organización llegó a su tope de uso del asistente (`code = ai_limit_reached`)", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "503": { description: "El proveedor de IA no respondió (`code = ai_unavailable`)", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+
   /developments:
     get:
       tags: [catálogo]
@@ -366,7 +394,7 @@ components:
         type: { type: string }
         title: { type: string, description: "Mensaje para mostrar al usuario, en español" }
         status: { type: integer }
-        code: { type: string, description: "Código estable: unauthorized, no_membership, forbidden, not_found, invalid, duplicate_phone, method_not_allowed, internal, unavailable" }
+        code: { type: string, description: "Código estable: unauthorized, no_membership, forbidden, not_found, invalid, duplicate_phone, ai_limit_reached, ai_unavailable, method_not_allowed, internal, unavailable" }
         detail: { type: string }
 
     Role: { type: string, enum: [admin, agent], description: "superadmin (Yaguaretech) no usa esta API de cliente" }
@@ -375,7 +403,7 @@ components:
     CreatedVia: { type: string, enum: [formulario, ia, import] }
     UnitKind: { type: string, enum: [lote, casa, departamento, duplex, monoambiente, local, oficina, deposito] }
     UnitStatus: { type: string, enum: [disponible, reservado, vendido] }
-    ModuleKey: { type: string, enum: [aguavista, chatbot, meta_inbox, public_lots] }
+    ModuleKey: { type: string, enum: [aguavista, chatbot, meta_inbox, public_lots, ai_assistant] }
 
     Branding:
       type: object
@@ -505,6 +533,46 @@ components:
         kind: { type: string, enum: [unit, development] }
         id: { type: string }
         label: { type: string }
+
+    LeadProposalInput:
+      type: object
+      required: [text, source]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 20000, description: "Conversación pegada o resumen dictado (sin NUL, 422)" }
+        source: { type: string, enum: [pegado, dictado] }
+
+    LeadProposal:
+      type: object
+      description: Sugerencia editable. Todo campo que no se pudo leer del texto viene en `null` y su nombre en `missing`.
+      required: [client, existing_client, lead, interaction, missing]
+      properties:
+        client:
+          type: object
+          required: [name, phone, email]
+          properties:
+            name: { type: [string, "null"], maxLength: 200 }
+            phone: { type: [string, "null"], maxLength: 30 }
+            email: { type: [string, "null"], maxLength: 254 }
+        existing_client:
+          description: El cliente de la organización con ese teléfono (comparado como en `GET /clients?phone=`), o `null`.
+          oneOf: [{ $ref: "#/components/schemas/ClientSummary" }, { type: "null" }]
+        lead:
+          type: object
+          required: [channel, operation, unit_id, development_id]
+          properties:
+            channel: { oneOf: [{ $ref: "#/components/schemas/Channel" }, { type: "null" }] }
+            operation: { oneOf: [{ $ref: "#/components/schemas/Operation" }, { type: "null" }] }
+            unit_id: { type: [string, "null"], description: "Solo si el texto nombra una unidad del catálogo de la organización" }
+            development_id: { type: [string, "null"], description: "Si viene con `unit_id`, es el desarrollo de esa unidad" }
+        interaction:
+          type: object
+          required: [type_id, body]
+          properties:
+            type_id: { type: string, description: "Un tipo de la organización con `fields = none` (nota, llamada, mensaje o visita)" }
+            body: { type: [string, "null"], maxLength: 5000, description: "Resumen de lo conversado" }
+        missing:
+          type: array
+          items: { type: string, enum: [client.name, client.phone, lead.channel, lead.operation, lead.property] }
 
     LeadInput:
       type: object

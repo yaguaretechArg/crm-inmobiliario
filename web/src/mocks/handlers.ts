@@ -14,6 +14,8 @@ import type {
   Lead,
   LeadInput,
   LeadPatch,
+  LeadProposal,
+  LeadProposalInput,
   MePatch,
   ModuleKey,
   PropertyRef,
@@ -329,6 +331,45 @@ const UNIT_ENUMS = {
 const validChannel = new Set(["whatsapp", "instagram", "facebook", "web", "referido", "otro"]);
 const validOperation = new Set(["compra", "alquiler"]);
 
+/** Reads what the text says and nothing more: what it does not say stays null and goes to `missing`. */
+function proposeLead(ctx: Ctx, text: string): LeadProposal {
+  const org = ctx.org.id;
+  const folded = fold(text);
+  const missing: LeadProposal["missing"] = [];
+
+  const phoneMatch = text.match(/\+?\d[\d\s().-]{5,}\d/g)?.find((m) => digitCount(m) >= 6 && digitCount(m) <= 15) ?? null;
+  const email = text.match(/[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+/)?.[0] ?? null;
+  const name = text.match(/(?:[Mm]e llamo|[Mm]i nombre es|[Ss]oy|[Nn]ombre:?)\s+(\p{Lu}\p{L}+(?:\s+\p{Lu}\p{L}+)?)/u)?.[1] ?? null;
+  const phone = phoneMatch?.trim() ?? null;
+  if (!name) missing.push("client.name");
+  if (!phone) missing.push("client.phone");
+
+  const country = ctx.org.phone_country;
+  const existing = phone ? db().clients.find((c) => c.org_id === org && normalizePhone(c.phone, country) === normalizePhone(phone, country)) : undefined;
+
+  const channel = (["instagram", "facebook", "whatsapp", "referido"] as const).find((c) => folded.includes(c)) ?? (/\b(web|formulario|pagina)\b/.test(folded) ? "web" : null);
+  const operation = /alquil/.test(folded) ? "alquiler" : /compr|venta|financi|lote|terreno/.test(folded) ? "compra" : null;
+  if (!channel) missing.push("lead.channel");
+  if (!operation) missing.push("lead.operation");
+
+  const unit = db().units.find((u) => u.org_id === org && fold(u.title).length >= 4 && folded.includes(fold(u.title)));
+  const dev = unit ? db().developments.find((d) => d.id === unit.development_id) : db().developments.find((d) => d.org_id === org && fold(d.name).length >= 4 && folded.includes(fold(d.name)));
+  if (!unit && !dev) missing.push("lead.property");
+
+  const typeKey = /visit|recorrid|conocer el/.test(folded) ? "visita" : /llam|telefon/.test(folded) ? "llamada" : "nota";
+  const types = db().interaction_types.filter((t) => t.org_id === org && t.fields === "none");
+  const type = types.find((t) => t.key === typeKey) ?? types[0];
+  const body = [...text.replace(/\s+/g, " ")].slice(0, 600).join("");
+
+  return {
+    client: { name, phone, email },
+    existing_client: existing ? toClientSummary(existing) : null,
+    lead: { channel, operation, unit_id: unit?.id ?? null, development_id: unit?.development_id ?? dev?.id ?? null },
+    interaction: { type_id: type.id, body },
+    missing,
+  };
+}
+
 // ───────── handlers ─────────
 
 export const handlers = [
@@ -378,6 +419,22 @@ export const handlers = [
 
   // Members who left (active: false) are not offered to assign; their old leads keep showing them.
   http.get(`${API}/agents`, authed(({ ctx }) => HttpResponse.json(db().users.filter((u) => u.org_id === ctx.org.id && u.active !== false).map(toAgent)))),
+
+  // ── module: ai_assistant (a rule-based stand-in for the Claude call: it proposes, never saves)
+  http.post(
+    `${API}/ai/lead-proposals`,
+    authed(async ({ request, ctx }) => {
+      if (!hasModule(ctx.org.id, "ai_assistant")) return notFound();
+      const body = (await request.json()) as LeadProposalInput;
+      if (typeof body?.text !== "string" || !["pegado", "dictado"].includes(body.source)) return INVALID_BODY();
+      const text = body.text.trim();
+      if (!text) return problem(422, "Pegá o dictá la conversación primero", "invalid", "text");
+      if (unstorableText(text)) return problem(422, "Texto: tiene un carácter inválido", "invalid", "text");
+      if ([...text].length > 20000) return problem(422, "Texto: hasta 20000 caracteres", "invalid", "text");
+      await latency();
+      return HttpResponse.json(proposeLead(ctx, text));
+    }),
+  ),
 
   // ── clients
   http.get(

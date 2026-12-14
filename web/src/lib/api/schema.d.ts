@@ -222,6 +222,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ai/lead-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asistente de carga. Lee una conversación pegada o un resumen dictado y propone cliente, lead e interacción. **Nunca guarda nada.**
+         * @description Módulo `ai_assistant` (404 si la organización no lo tiene). La propuesta es solo una sugerencia: el
+         *     front la muestra editable y, al confirmar el asesor, guarda con `POST /clients` (si no existe),
+         *     `POST /leads` (con `created_via = ia`) y la interacción de `POST /leads/{id}/interactions`.
+         *
+         *     El asistente arma el prompt con los datos de la organización (etapas, tipos de interacción y
+         *     catálogo); no hay textos de ningún cliente en el código. Lo que no encuentra en el texto va en
+         *     `missing` y queda en `null`: **no inventa** teléfonos, nombres ni inmuebles.
+         *
+         *     Registra el uso (tokens y costo) por organización. Si la organización llegó a su tope responde
+         *     **429** con `code = ai_limit_reached`; si el proveedor de IA falla, **503** con `code = ai_unavailable`.
+         *     En los dos casos el front ofrece cargar con el formulario.
+         *
+         */
+        post: operations["createLeadProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/developments": {
         parameters: {
             query?: never;
@@ -353,7 +384,7 @@ export interface components {
             /** @description Mensaje para mostrar al usuario, en español */
             title: string;
             status: number;
-            /** @description Código estable: unauthorized, no_membership, forbidden, not_found, invalid, duplicate_phone, method_not_allowed, internal, unavailable */
+            /** @description Código estable: unauthorized, no_membership, forbidden, not_found, invalid, duplicate_phone, ai_limit_reached, ai_unavailable, method_not_allowed, internal, unavailable */
             code?: string;
             detail?: string;
         };
@@ -373,7 +404,7 @@ export interface components {
         /** @enum {string} */
         UnitStatus: "disponible" | "reservado" | "vendido";
         /** @enum {string} */
-        ModuleKey: "aguavista" | "chatbot" | "meta_inbox" | "public_lots";
+        ModuleKey: "aguavista" | "chatbot" | "meta_inbox" | "public_lots" | "ai_assistant";
         Branding: {
             display_name: string;
             /** @description Logo para fondo claro */
@@ -485,6 +516,37 @@ export interface components {
             kind: "unit" | "development";
             id: string;
             label: string;
+        };
+        LeadProposalInput: {
+            /** @description Conversación pegada o resumen dictado (sin NUL, 422) */
+            text: string;
+            /** @enum {string} */
+            source: "pegado" | "dictado";
+        };
+        /** @description Sugerencia editable. Todo campo que no se pudo leer del texto viene en `null` y su nombre en `missing`. */
+        LeadProposal: {
+            client: {
+                name: string | null;
+                phone: string | null;
+                email: string | null;
+            };
+            /** @description El cliente de la organización con ese teléfono (comparado como en `GET /clients?phone=`), o `null`. */
+            existing_client: components["schemas"]["ClientSummary"] | null;
+            lead: {
+                channel: components["schemas"]["Channel"] | null;
+                operation: components["schemas"]["Operation"] | null;
+                /** @description Solo si el texto nombra una unidad del catálogo de la organización */
+                unit_id: string | null;
+                /** @description Si viene con `unit_id`, es el desarrollo de esa unidad */
+                development_id: string | null;
+            };
+            interaction: {
+                /** @description Un tipo de la organización con `fields = none` (nota, llamada, mensaje o visita) */
+                type_id: string;
+                /** @description Resumen de lo conversado */
+                body: string | null;
+            };
+            missing: ("client.name" | "client.phone" | "lead.channel" | "lead.operation" | "lead.property")[];
         };
         LeadInput: {
             /** Format: uuid */
@@ -1172,6 +1234,50 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+        };
+    };
+    createLeadProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadProposalInput"];
+            };
+        };
+        responses: {
+            /** @description Propuesta */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadProposal"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            /** @description La organización llegó a su tope de uso del asistente (`code = ai_limit_reached`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description El proveedor de IA no respondió (`code = ai_unavailable`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     listDevelopments: {

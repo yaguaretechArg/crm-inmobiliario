@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { InteractionComposer, InteractionTimeline } from "@/components/domain/interactions";
 import { StagePill, StageTrack, isStale } from "@/components/domain/leads";
@@ -10,6 +10,7 @@ import { Icon } from "@/components/ui/icon";
 import { errorText, isStatus, useAgents, useInteractionTypes, useLead, useLeadInteractions, useMe, useStages, useUpdateLead } from "@/lib/api/queries";
 import type { Channel, LeadPatch, Operation } from "@/lib/api/types";
 import { ago, CHANNEL_LABEL, CREATED_VIA_LABEL } from "@/lib/format";
+import { takePendingInteraction } from "@/lib/pending-interaction";
 import { useRouteId } from "@/lib/routing/use-route-id";
 
 export default function LeadPage() {
@@ -22,6 +23,13 @@ export default function LeadPage() {
   const types = useInteractionTypes();
   const interactions = useLeadInteractions(id);
   const [fresh, setFresh] = useState<string | null>(null);
+  // A summary that could not be saved with the lead on «Nuevo lead» comes back here to be logged.
+  const [pending, setPending] = useState<ReturnType<typeof takePendingInteraction>>(null);
+  useEffect(() => {
+    // Reading it removes it; in development effects run twice, so an empty second read must not clear it.
+    const draft = id ? takePendingInteraction(id) : null;
+    if (draft) setPending(draft);
+  }, [id]);
   const [error, setError] = useState<string | null>(null);
 
   if (lead.error)
@@ -80,7 +88,23 @@ export default function LeadPage() {
               subtitle={canEdit ? "Registrá lo que pasa con el lead: queda con tu nombre y la fecha." : "Solo lectura: este lead está asignado a otro asesor."}
               action={interactions.data && <span className="tabular text-small text-muted">{interactions.data.length}</span>}
             />
-            {canEdit && types.data && <InteractionComposer leadId={l.id} types={types.data} onCreated={setFresh} />}
+            {pending && (
+              <div className="p-4 pb-0">
+                <ErrorBox>El lead se creó, pero no pudimos guardar el resumen de la conversación. Quedó cargado abajo: revisalo y tocá el botón Registrar para guardarlo.</ErrorBox>
+              </div>
+            )}
+            {canEdit && types.data && (
+              <InteractionComposer
+                key={pending ? "draft" : "empty"}
+                leadId={l.id}
+                types={types.data}
+                initial={pending}
+                onCreated={(itId) => {
+                  setPending(null);
+                  setFresh(itId);
+                }}
+              />
+            )}
             {interactions.error ? (
               <div className="p-4">
                 <ErrorBox>{errorText(interactions.error)}</ErrorBox>
