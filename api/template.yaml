@@ -24,6 +24,14 @@ Parameters:
     Type: String
     Default: ""
     Description: Leave empty in AWS (the issuer is SupabaseUrl/auth/v1); set only for the local emulator
+  AnthropicModel:
+    Type: String
+    Default: claude-haiku-5-5
+    Description: Model of the lead assistant (module ai_assistant). Change it here, no code change
+  AnthropicSecretName:
+    Type: String
+    Default: crm-inmobiliario/anthropic-api-key
+    Description: Secrets Manager secret with the Anthropic API key, read by the API when the assistant is first used
 
 Resources:
   HttpApi:
@@ -40,8 +48,9 @@ Resources:
       # Same architecture as the machine that builds, so pip picks the right psycopg wheels.
       Architectures: [x86_64]
       MemorySize: 512
-      # Above the worst case of a request: 14 s (budget table in crm_api/db.py).
-      Timeout: 15
+      # Above the worst case of a request: 14 s for most routes (crm_api/db.py), 28 s for the lead
+      # assistant, which also waits for Claude (crm_api/routes/ai.py). API Gateway allows 30 s.
+      Timeout: 29
       Environment:
         Variables:
           SUPABASE_URL: !Ref SupabaseUrl
@@ -50,6 +59,15 @@ Resources:
           DATABASE_URL_VERSION: !Ref DatabaseUrlVersion
           CORS_ORIGIN_REGEX: !Ref CorsOriginRegex
           JWT_ISSUER: !Ref JwtIssuer
+          ANTHROPIC_MODEL: !Ref AnthropicModel
+          # The secret's name, not its value: the API reads the key at runtime.
+          ANTHROPIC_SECRET_ID: !Ref AnthropicSecretName
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              # Secret ARNs end in a random suffix: -XXXXXX.
+              Resource: !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${AnthropicSecretName}-??????"
       Events:
         Proxy:
           Type: HttpApi
@@ -57,6 +75,8 @@ Resources:
             ApiId: !Ref HttpApi
             Path: /{proxy+}
             Method: ANY
+            # The gateway's own limit (and its maximum): above the Lambda's 29 s.
+            TimeoutInMillis: 30000
 
 Outputs:
   ApiUrl:

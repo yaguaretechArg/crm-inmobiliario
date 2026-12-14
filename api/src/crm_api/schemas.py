@@ -44,7 +44,7 @@ class Organization(BaseModel):
     branding: Branding
 
 
-ModuleKey = Literal["aguavista", "chatbot", "meta_inbox", "public_lots"]
+ModuleKey = Literal["aguavista", "chatbot", "meta_inbox", "public_lots", "ai_assistant"]
 
 
 class ActiveModule(BaseModel):
@@ -499,3 +499,49 @@ class InteractionInput(BaseModel):
         if len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()) > MAX_DETAILS_BYTES:
             raise UserInputError("Los datos de la interacción son demasiado largos")
         return value
+
+
+# ───────── lead assistant (module ai_assistant) ─────────
+
+MAX_ASSISTANT_TEXT = 20000
+
+
+class LeadProposalInput(BaseModel):
+    text: str
+    source: Literal["pegado", "dictado"]
+
+    @field_validator("text")
+    @classmethod
+    def _text(cls, value: str) -> str:
+        if not value.strip():
+            raise UserInputError("Pegá o dictá la conversación primero")
+        return clean_text(value, "Texto", MAX_ASSISTANT_TEXT)
+
+
+class ProposedClient(BaseModel):
+    name: str | None
+    phone: str | None
+    email: str | None
+
+
+class ProposedLead(BaseModel):
+    channel: Channel | None
+    operation: Operation | None
+    unit_id: uuid.UUID | None
+    development_id: uuid.UUID | None
+
+
+class ProposedInteraction(BaseModel):
+    type_id: uuid.UUID
+    body: str | None
+
+
+ProposalMissing = Literal["client.name", "client.phone", "lead.channel", "lead.operation", "lead.property"]
+
+
+class LeadProposal(BaseModel):
+    client: ProposedClient
+    existing_client: ClientSummary | None
+    lead: ProposedLead
+    interaction: ProposedInteraction
+    missing: list[ProposalMissing]

@@ -140,7 +140,7 @@ def _server_version(dsn: str) -> int:
 
 class TestTimeBudget:
     """One test per row of the budget table in crm_api/db.py. Supabase's per-role limits do not apply
-    after SET ROLE, so the API sets its own. Margins are wide (below the Lambda's 15 s, well above
+    after SET ROLE, so the API sets its own. Margins are wide (below the Lambda's 29 s, well above
     each limit) so a slow machine does not make them flaky."""
 
     def test_every_transaction_sets_its_limits(self, schema: str) -> None:

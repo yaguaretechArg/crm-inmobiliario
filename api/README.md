@@ -1,8 +1,8 @@
 # API (FastAPI en AWS Lambda)
 
 Servicio en Python (FastAPI) sobre el contrato `../docs/api/openapi-v1.yaml`. Sirve la base
-(JWT de Supabase, contexto de organización, transacción por pedido, errores) y 24 de las 25 operaciones
-del contrato (falta `createLeadProposal`):
+(JWT de Supabase, contexto de organización, transacción por pedido, errores) y las 25 operaciones
+del contrato:
 
 | Operación | Ruta |
 |---|---|
@@ -19,6 +19,7 @@ del contrato (falta `createLeadProposal`):
 | `listLeadInteractions`, `createInteraction` | `GET`, `POST /api/v1/leads/{lead_id}/interactions` |
 | `listClientInteractions` | `GET /api/v1/clients/{client_id}/interactions` (todos sus leads, con `lead_label`) |
 | `listAguavistaLots`, `updateAguavistaLot`, `getAguavistaPlan` | `GET /api/v1/modules/aguavista/lots`, `PATCH …/lots/{unit_id}`, `GET …/plan` (módulo `aguavista`: 404 si está apagado) |
+| `createLeadProposal` | `POST /api/v1/ai/lead-proposals` (módulo `ai_assistant`: 404 si está apagado; ver Asistente de carga) |
 | (deploy) | `GET /health`, fuera del contrato |
 
 Con `NEXT_PUBLIC_API_URL` el front usa esta API en vez de los mocks (ver Para conectar el front).
@@ -213,8 +214,9 @@ un título genérico (`errors.py`).
 
 Cada transacción fija `statement_timeout`, `lock_timeout` y, en Postgres 17+, `transaction_timeout`
 (`db.py`): los límites que Supabase pone a `authenticated` y `anon` solo se aplican cuando esos roles
-hacen login, no con `SET ROLE`. El presupuesto de un pedido (14 s, debajo de los 15 s de la Lambda)
-está como tabla en `db.py`, con un test por fila (`TestTimeBudget`).
+hacen login, no con `SET ROLE`. El presupuesto de un pedido (14 s, debajo de los 29 s de la Lambda)
+está como tabla en `db.py`, con un test por fila (`TestTimeBudget`). El asistente de carga, que además
+espera a Claude, tiene su propia tabla en `routes/ai.py` (28 s).
 
 ## Para conectar el front
 Definir `NEXT_PUBLIC_API_URL` (p. ej. `https://api.yaguaretech.net/api/v1`) en Amplify;
@@ -249,3 +251,31 @@ Lo que hace la API (`routes/interactions.py`):
 - `POST /leads` con `note` inserta la `nota` en la misma transacción que el lead.
 - Diferencia con el mock: un body inválido sobre un lead ajeno es 422 en la API (FastAPI valida
   el body antes de la ruta) y 403 en el mock. La pantalla no lo dispara.
+
+## Asistente de carga (módulo `ai_assistant`)
+`POST /api/v1/ai/lead-proposals` lee una conversación pegada o un resumen dictado con Claude y propone
+cliente, lead e interacción. **Nunca guarda**: la pantalla guarda con `POST /clients` y `POST /leads`
+cuando el asesor confirma.
+
+- **Modelo:** el parámetro `AnthropicModel` del deploy (`ANTHROPIC_MODEL`); por ahora `claude-haiku-5-5`.
+  Cambiarlo es un deploy con otro valor, sin tocar código.
+- **Clave:** el secreto `crm-inmobiliario/anthropic-api-key` en Secrets Manager (parámetro
+  `AnthropicSecretName`). La API lo lee la primera vez que se usa el asistente, con un permiso solo
+  sobre ese secreto; el valor no queda en la configuración del Lambda. En local: `ANTHROPIC_API_KEY`
+  en `api/.env`.
+- **Rotar la clave:** crear una nueva en la Console (mismo workspace), guardarla con
+  `aws secretsmanager put-secret-value --secret-id crm-inmobiliario/anthropic-api-key --secret-string …`
+  (con `read -s`, como al crearla) y revocar la vieja. Los Lambdas que ya leyeron la vieja la usan
+  hasta que se reinician: para tomarla ya, volver a desplegar la API.
+- **Tope:** 300 cargas por mes por inmobiliaria (`organizations.settings -> 'ai' -> 'monthly_cap'`),
+  contadas por mes calendario en UTC. Se toma el cupo antes de llamar a Claude
+  (`app.reserve_ai_call`, con un lock por inmobiliaria); una carga que falla no lo consume. Pasado el
+  tope: 429 `ai_limit_reached`.
+- **Uso:** una fila por llamada en `ai_usage` (tokens y costo estimado en USD); la leen los admins.
+- **Fallas:** timeout, corte, 429 o 5xx de Anthropic, clave rechazada (queda en el log como error),
+  rechazo del modelo o una respuesta que no cumple el esquema: 503 `ai_unavailable`, y la pantalla
+  ofrece el formulario.
+- **La propuesta no se cree a ciegas:** un inmueble que no es de la inmobiliaria, un teléfono cuyos
+  últimos dígitos no están en el texto o un email que no aparece quedan en `null` y en `missing`.
+- **Tests:** nunca llaman a Claude (cuesta); usan un asistente falso.
+

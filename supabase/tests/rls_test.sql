@@ -464,4 +464,49 @@ select t.ok((select count(*) from unit_status_changes where unit_id = '20000000-
             and not exists (select 1 from unit_status_changes where changed_by = '00000000-0000-0000-0000-0000000000a3'),
   'deleting the author keeps the status change, without author');
 
+-- ───────── lead assistant (module ai_assistant): monthly cap and usage ─────────
+
+select t.login('00000000-0000-0000-0000-0000000000a2');
+set role authenticated;
+select t.throws($$ select app.reserve_ai_call('claude-haiku-5-5') $$, 'P0002', 'the assistant is not found while its module is off');
+reset role;
+insert into organization_modules (org_id, module_key, enabled) values (current_setting('t.org_a')::uuid, 'ai_assistant', true);
+update organizations set settings = settings || '{"ai": {"monthly_cap": 2}}' where id = current_setting('t.org_a')::uuid;
+
+select t.login('00000000-0000-0000-0000-0000000000a2');
+set role authenticated;
+select set_config('t.call1', app.reserve_ai_call('claude-haiku-5-5')::text, false);
+select app.finish_ai_call(current_setting('t.call1')::uuid, 'failed', 0, 0, 0, 0, 0);
+select set_config('t.call2', app.reserve_ai_call('claude-haiku-5-5')::text, false);
+select app.finish_ai_call(current_setting('t.call2')::uuid, 'ok', 1200, 300, 900, 0, 0.000315);
+select set_config('t.call3', app.reserve_ai_call('claude-haiku-5-5')::text, false);
+select t.ok(current_setting('t.call3') <> '' and app.reserve_ai_call('claude-haiku-5-5') is null,
+  'the cap counts finished and running calls, not failed ones: with a cap of 2 the third is refused');
+select t.ok((select count(*) from ai_usage) = 0, 'an agent does not read the assistant usage');
+select t.throws($$ insert into ai_usage (org_id, model) values ('$$ || current_setting('t.org_a') || $$', 'x') $$,
+  '42501', 'nobody writes the assistant usage by hand');
+select app.finish_ai_call(current_setting('t.call2')::uuid, 'failed', 0, 0, 0, 0, 0);
+reset role;
+select t.ok((select status from ai_usage where id = current_setting('t.call2')::uuid) = 'ok',
+  'a finished call cannot be finished again');
+
+-- A call left running by a Lambda that died stops counting after a minute.
+update ai_usage set created_at = clock_timestamp() - interval '2 minutes' where id = current_setting('t.call3')::uuid;
+select t.login('00000000-0000-0000-0000-0000000000a2');
+set role authenticated;
+select t.ok(app.reserve_ai_call('claude-haiku-5-5') is not null, 'a call pending for more than a minute frees its slot');
+reset role;
+
+select t.login('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+select t.ok((select count(*) from ai_usage) = 4
+            and (select sum(input_tokens) from ai_usage where status = 'ok') = 1200,
+  'the admin reads the assistant usage of their organization');
+reset role;
+select t.login('00000000-0000-0000-0000-0000000000b1');
+set role authenticated;
+select t.ok((select count(*) from ai_usage) = 0, 'B does not read the assistant usage of A');
+select t.throws($$ select app.reserve_ai_call('claude-haiku-5-5') $$, 'P0002', 'B, without the module, cannot reserve a call');
+reset role;
+
 \echo 'all RLS tests passed'

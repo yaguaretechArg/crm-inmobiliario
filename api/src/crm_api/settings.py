@@ -33,6 +33,13 @@ class Settings(BaseSettings):
     jwt_issuer: str = ""
     # Interactive docs and the generated OpenAPI under /api/v1. Off in AWS; on for local development.
     expose_docs: bool = False
+    # Lead assistant (module ai_assistant). The model is a setting: Claude Haiku 5.5 for now.
+    anthropic_model: str = "claude-haiku-5-5"
+    # Secrets Manager secret with the Anthropic API key (AWS). The key is read when the assistant is
+    # first used, never stored in the Lambda's configuration.
+    anthropic_secret_id: str = ""
+    # Local development only (api/.env): the key itself, instead of the secret.
+    anthropic_api_key: str = ""
 
     @field_validator("database_url")
     @classmethod
