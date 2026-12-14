@@ -22,7 +22,8 @@ from .errors import no_membership
 
 Conn = Connection[DictRow]
 
-# Time budget of one request, below the Lambda timeout (template.yaml, 15 s). Each row has a test
+# Time budget of one request, below the Lambda timeout (template.yaml, 29 s; the lead assistant has
+# its own table in routes/ai.py, since it also waits for Claude). Each row has a test
 # (tests/test_errors.py::TestTimeBudget):
 #
 # | Layer                         | Limit | Times per request              | Worst case |

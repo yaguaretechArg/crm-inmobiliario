@@ -27,6 +27,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
+from crm_api.assistant import AssistantReply, AssistantUnavailable
 from crm_api.db import Database
 from crm_api.main import create_app
 from crm_api.settings import Settings
@@ -145,10 +146,19 @@ def settings(schema: str, supabase_url: str) -> Settings:
     return Settings(supabase_url=supabase_url, database_url=schema)
 
 
+class NoAssistant:
+    """The shared app never calls Claude (it costs money): the lead assistant's tests bring their own."""
+
+    model = "claude-haiku-5-5"
+
+    def propose(self, context: str, text: str, timeout_s: float) -> AssistantReply:
+        raise AssistantUnavailable("tests never call the real assistant")
+
+
 @pytest.fixture(scope="session")
 def app_client(settings: Settings) -> Iterator[TestClient]:
     db = Database(settings.database_url)
-    with TestClient(create_app(settings=settings, db=db)) as client:
+    with TestClient(create_app(settings=settings, db=db, assistant=NoAssistant())) as client:
         yield client
     db.close()
 
