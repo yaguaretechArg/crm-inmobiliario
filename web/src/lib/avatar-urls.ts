@@ -10,12 +10,12 @@ import { signAvatarUrls } from "@/lib/avatars";
  */
 const SIGNED_STALE_MS = 50 * 60_000; // URLs live 60 min (lib/avatars.ts)
 
-let queue = new Map<string, Array<(url: string | null) => void>>();
+let queue = new Map<string, Array<{ ok: (url: string | null) => void; fail: (e: unknown) => void }>>();
 
 export function signBatched(path: string): Promise<string | null> {
-  return new Promise((resolve) => {
+  return new Promise((ok, fail) => {
     const first = queue.size === 0;
-    queue.set(path, [...(queue.get(path) ?? []), resolve]);
+    queue.set(path, [...(queue.get(path) ?? []), { ok, fail }]);
     if (!first) return;
     queueMicrotask(() => setTimeout(flush, 0));
   });
@@ -24,13 +24,13 @@ export function signBatched(path: string): Promise<string | null> {
 async function flush() {
   const batch = queue;
   queue = new Map();
-  let urls: Record<string, string> = {};
   try {
-    urls = await signAvatarUrls([...batch.keys()]);
-  } catch {
-    // Photos are decoration: without a URL the initials stay.
+    const urls = await signAvatarUrls([...batch.keys()]);
+    for (const [path, waiting] of batch) for (const w of waiting) w.ok(urls[path] ?? null);
+  } catch (e) {
+    // Rejected (not null) so React Query retries on the next mount instead of keeping "no photo".
+    for (const waiting of batch.values()) for (const w of waiting) w.fail(e);
   }
-  for (const [path, waiting] of batch) for (const done of waiting) done(urls[path] ?? null);
 }
 
 export const useAvatarUrl = (path: string | null | undefined) =>
@@ -41,4 +41,5 @@ export const useAvatarUrl = (path: string | null | undefined) =>
     staleTime: SIGNED_STALE_MS,
     gcTime: SIGNED_STALE_MS,
     retry: false,
+    refetchOnWindowFocus: true,
   }).data ?? null;

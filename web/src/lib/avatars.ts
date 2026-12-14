@@ -56,7 +56,8 @@ export async function removeAvatar(orgId: string, userId: string): Promise<void>
 
 /**
  * URLs to show a batch of photos (one call for the whole list), by path. A photo that cannot be
- * signed (deleted meanwhile, another organization) is left out: show the initials instead.
+ * signed (deleted meanwhile, another organization) is left out: show the initials instead. A failed
+ * call throws.
  */
 export async function signAvatarUrls(paths: Array<string | null | undefined>): Promise<Record<string, string>> {
   const wanted = [...new Set(paths.filter((p): p is string => !!p))];
@@ -67,7 +68,8 @@ export async function signAvatarUrls(paths: Array<string | null | undefined>): P
     return Object.fromEntries(wanted.filter((p) => stored[p]).map((p) => [p, stored[p]]));
   }
   const { data, error } = await supabase().storage.from("avatars").createSignedUrls(wanted, SIGNED_URL_SECONDS);
-  if (error || !data) return {};
+  // A failed call is not "no photo": throw so the caller can retry instead of caching initials.
+  if (error || !data) throw new AvatarError("No pudimos cargar las fotos.");
   return Object.fromEntries(data.flatMap((d) => (d.path && d.signedUrl && !d.error ? [[d.path, d.signedUrl] as const] : [])));
 }
 

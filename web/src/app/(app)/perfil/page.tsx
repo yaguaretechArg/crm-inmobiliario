@@ -5,11 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { Avatar, Button, Card, CardHeader, ErrorBox, Field, Input, PageHeader, Spinner } from "@/components/ui";
 import { errorText, useMe, useUpdateMe } from "@/lib/api/queries";
 import { useAvatarUrl } from "@/lib/avatar-urls";
-import { avatarProblem, removeAvatar, uploadAvatar } from "@/lib/avatars";
+import { AVATAR_TYPES, avatarProblem, removeAvatar, uploadAvatar } from "@/lib/avatars";
 import { cropToFile, squareCrop } from "@/lib/crop";
 
 const ROLE: Record<string, string> = { admin: "Admin", agent: "Asesor" };
 const PREVIEW = 160;
+const MAX_PICKED_BYTES = 20 * 1024 * 1024; // what we are willing to open; the saved file is far smaller
 
 /** A chosen photo, shown in a square window the person can zoom and move before saving. */
 function Cropper({ src, image, zoom, x, y, onZoom, onX, onY }: { src: string; image: HTMLImageElement; zoom: number; x: number; y: number; onZoom: (v: number) => void; onX: (v: number) => void; onY: (v: number) => void }) {
@@ -27,7 +28,7 @@ function Cropper({ src, image, zoom, x, y, onZoom, onX, onY }: { src: string; im
           style={{ width: image.naturalWidth * scale, height: image.naturalHeight * scale, left: -c.sx * scale, top: -c.sy * scale }}
         />
       </div>
-      <div className="grid min-w-[220px] flex-1 gap-3 text-small text-muted">
+      <div className="grid min-w-[220px] flex-1 gap-3 text-body text-muted">
         <label className="grid gap-1">
           Acercar
           <input type="range" min={1} max={4} step={0.05} value={zoom} onChange={(e) => onZoom(Number(e.target.value))} className="accent-[var(--brand)]" />
@@ -72,8 +73,9 @@ export default function ProfilePage() {
     setError(null);
     setSaved(false);
     if (!file) return;
-    const problem = avatarProblem(file);
-    if (problem) return setError(problem);
+    // Only the type and a sanity cap here: the 2 MB limit applies to the cropped file (see save).
+    if (!AVATAR_TYPES.includes(file.type)) return setError("La foto tiene que ser JPG, PNG o WebP.");
+    if (file.size > MAX_PICKED_BYTES) return setError("Esa foto es demasiado grande. Probá con otra.");
     const url = URL.createObjectURL(file);
     const image = new Image();
     image.onload = () => {
@@ -122,7 +124,7 @@ export default function ProfilePage() {
     <div className="grid max-w-[720px] gap-5">
       <PageHeader title="Mi perfil" subtitle="Tu nombre y tu foto se ven en el menú, en los leads que tenés asignados y en el historial." />
       <Card>
-        <CardHeader title="Foto" subtitle="JPG, PNG o WebP, de hasta 2 MB." />
+        <CardHeader title="Foto" subtitle="JPG, PNG o WebP. La achicamos nosotros, no hace falta que la prepares." />
         <div className="grid gap-4 p-4">
           {picked ? (
             <Cropper src={picked.url} image={picked.image} zoom={crop.zoom} x={crop.x} y={crop.y} onZoom={(zoom) => setCrop((c) => ({ ...c, zoom }))} onX={(x) => setCrop((c) => ({ ...c, x }))} onY={(y) => setCrop((c) => ({ ...c, y }))} />
@@ -144,7 +146,7 @@ export default function ProfilePage() {
               </Button>
             ) : null}
           </div>
-          {removing && <p className="text-small text-muted">Al guardar, vuelven tus iniciales.</p>}
+          {removing && <p className="text-body text-muted">Al guardar, vuelven tus iniciales.</p>}
         </div>
       </Card>
       <Card>
@@ -163,7 +165,7 @@ export default function ProfilePage() {
       </Card>
       {error && <ErrorBox>{error}</ErrorBox>}
       {saved && (
-        <p role="status" className="text-small text-[var(--positive,inherit)]">
+        <p role="status" className="text-body text-[var(--positive,inherit)]">
           Listo, guardamos tu perfil.
         </p>
       )}
