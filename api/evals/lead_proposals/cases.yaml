@@ -26,7 +26,7 @@ cases:
       name: Valeria Núñez
       phone: "0981456789"
       email: vale.nunez@mail.test
-      channel: whatsapp
+      channel: null  # a chat's format does not say where it came from
       operation: alquiler
       property: "#AD1710"
       interaction: mensaje
@@ -259,7 +259,7 @@ cases:
       email: null
       channel: null
       operation: alquiler
-      property: "#AD1710"
+      property: "Edificio SOGNARE"  # two studios there (#AD2423 and #AD1710): no unit for sure
       interaction: [mensaje, nota]
       existing: null
 
