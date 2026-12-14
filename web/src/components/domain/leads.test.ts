@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Lead, Stage } from "@/lib/api/types";
+import type { Agent, Lead, Stage } from "@/lib/api/types";
 
 import { filterAgents, filtersFromParams, filtersToQuery, isStale } from "./leads";
 
@@ -30,11 +30,11 @@ describe("filtros en la URL", () => {
 });
 
 describe("filterAgents", () => {
-  const ana = { id: "a1", name: "Ana", role: "agent" as const };
-  const withAgent = (agent: { id: string; name: string; role: "agent" | "admin" } | null) => ({ assigned_agent: agent }) as Lead;
+  const ana = { id: "a1", name: "Ana", role: "agent" as const, avatar_path: null };
+  const withAgent = (agent: Agent | null) => ({ assigned_agent: agent }) as Lead;
 
   it("suma a quien se dio de baja si todavía tiene leads, para poder encontrarlos y reasignarlos", () => {
-    const leads = [withAgent(ana), withAgent({ id: "x", name: "Pedro", role: "agent" }), withAgent({ id: "x", name: "Pedro", role: "agent" }), withAgent(null)];
+    const leads = [withAgent(ana), withAgent({ id: "x", name: "Pedro", role: "agent", avatar_path: null }), withAgent({ id: "x", name: "Pedro", role: "agent", avatar_path: null }), withAgent(null)];
     expect(filterAgents([ana], leads).map((a) => [a.id, a.name])).toEqual([
       ["a1", "Ana"],
       ["x", "Pedro (dado de baja)"],

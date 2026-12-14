@@ -33,7 +33,7 @@ NOT_YOURS = "Solo podés registrar interacciones en los leads que tenés asignad
 INTERACTIONS = sql.SQL("""
 select i.id, i.lead_id, i.body, i.details, i.occurred_at, i.created_at,
        t.id as type_id, t.key as type_key, t.name as type_name, t.fields as type_fields,
-       p.id as author_id, p.full_name as author_name, m.role as author_role,
+       p.id as author_id, p.full_name as author_name, m.role as author_role, p.avatar_path as author_avatar,
        coalesce(u.title, d.name) as lead_label
 from public.interactions i
 join public.interaction_types t on t.id = i.type_id
@@ -57,7 +57,9 @@ def _interaction(row: dict[str, Any], with_lead_label: bool) -> Interaction:
     # to show (the contract's Agent needs one), so the author shows as unknown.
     author = None
     if row["author_id"] is not None and row["author_role"] is not None:
-        author = Agent(id=row["author_id"], name=row["author_name"], role=row["author_role"])
+        author = Agent(
+            id=row["author_id"], name=row["author_name"], role=row["author_role"], avatar_path=row["author_avatar"]
+        )
     return Interaction(
         id=row["id"],
         lead_id=row["lead_id"],

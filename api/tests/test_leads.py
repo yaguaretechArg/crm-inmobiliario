@@ -102,7 +102,12 @@ class TestGet:
         assert_schema(lot, "Lead")
         assert lot["client"]["name"] == "Marcos Benítez"
         assert lot["property"] == {"kind": "unit", "id": crm["unit_a_lot"], "label": "Lote 1"}
-        assert lot["assigned_agent"] == {"id": str(AGENT_A), "name": "Agente Alfa", "role": "agent"}
+        assert lot["assigned_agent"] == {
+            "id": str(AGENT_A),
+            "name": "Agente Alfa",
+            "role": "agent",
+            "avatar_path": None,
+        }
         dev = client.get(f"/api/v1/leads/{crm['lead_lucia_dev']}", headers=auth(mint(AGENT_A))).json()
         assert dev["property"] == {"kind": "development", "id": crm["dev_a"], "label": "Barrio Río"}
         assert dev["assigned_agent"] is None
@@ -327,7 +332,12 @@ class TestUpdate:
         before = client.get(f"/api/v1/leads/{lead}", headers=auth(admin)).json()["last_interaction_at"]
         r = _patch(client, admin, lead, {"assigned_agent_id": str(LEFT_A)})
         assert r.status_code == 200, r.text
-        assert r.json()["assigned_agent"] == {"id": str(LEFT_A), "name": "Ya No Está", "role": "agent"}
+        assert r.json()["assigned_agent"] == {
+            "id": str(LEFT_A),
+            "name": "Ya No Está",
+            "role": "agent",
+            "avatar_path": None,
+        }
         assert r.json()["last_interaction_at"] == before  # reassigning is not contact with the client
         assert _patch(client, admin, lead, {"assigned_agent_id": None}).json()["assigned_agent"] is None
         assert _history(schema, lead, "reasignacion") == [

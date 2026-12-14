@@ -34,6 +34,7 @@ class MeUser(BaseModel):
     name: str
     email: str
     role: Literal["admin", "agent"]
+    avatar_path: str | None
 
 
 class Organization(BaseModel):
@@ -72,6 +73,7 @@ MAX_EMAIL = 254
 MAX_TEXT = 5000
 MAX_SEARCH = 200
 MAX_LOST_REASON = 500
+MAX_AVATAR_PATH = 200
 
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+\Z")
 
@@ -156,6 +158,7 @@ class Agent(BaseModel):
     id: uuid.UUID
     name: str
     role: Role
+    avatar_path: str | None
 
 
 # ───────── clients ─────────
@@ -263,6 +266,26 @@ class LeadInput(BaseModel):
 
     _ids = field_validator("unit_id", "development_id", "stage_id", "assigned_agent_id")(_optional_id)
     _note = field_validator("note")(_optional_text("Nota"))
+
+
+class MePatch(BaseModel):
+    """Only the fields sent change (exclude_unset). The email is not edited here."""
+
+    name: str | None = None
+    avatar_path: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str | None) -> str:
+        if value is None:
+            raise UserInputError("Completá el nombre")
+        return _clean_name(value)
+
+    @field_validator("avatar_path")
+    @classmethod
+    def _avatar(cls, value: str | None) -> str | None:
+        # Its exact shape (<org>/<user>/avatar) is checked in the route, which knows both ids.
+        return None if value is None else clean_text(value, "Foto", MAX_AVATAR_PATH) or None
 
 
 class LeadPatch(BaseModel):

@@ -35,7 +35,15 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * El usuario edita su propio nombre y su foto. El email no se edita desde acá.
+         * @description La foto se sube antes, desde el front, directo a Supabase Storage: bucket privado `avatars`, ruta fija
+         *     `<org_id>/<user_id>/avatar` (reemplazar pisa el archivo), JPG, PNG o WebP hasta 2 MB (los límites los
+         *     aplica Storage). Después se guarda su ruta acá. Para mostrarla, el front firma las URLs con la sesión del
+         *     usuario (`createSignedUrls`); la API devuelve solo la ruta, así un listado no hace llamadas extra a Storage.
+         *
+         */
+        patch: operations["updateMe"];
         trace?: never;
     };
     "/stages": {
@@ -441,9 +449,17 @@ export interface components {
                 /** Format: email */
                 email: string;
                 role: components["schemas"]["Role"];
+                /** @description Ruta de la foto en el bucket `avatars` (el front firma la URL); null si no tiene */
+                avatar_path: string | null;
             };
             organization: components["schemas"]["Organization"];
             modules: components["schemas"]["ActiveModule"][];
+        };
+        MePatch: {
+            /** @description Recortado; vacío o solo espacios, 422 */
+            name?: string;
+            /** @description Solo `<org_id>/<user_id>/avatar` del propio usuario, ya subida (si no, 422); null saca la foto */
+            avatar_path?: string | null;
         };
         Stage: {
             id: string;
@@ -460,6 +476,8 @@ export interface components {
             id: string;
             name: string;
             role: components["schemas"]["Role"];
+            /** @description Ruta de la foto en el bucket `avatars` (el front firma la URL); null si no tiene */
+            avatar_path: string | null;
         };
         /** @description Los textos no pueden tener el carácter NUL (422). */
         ClientInput: {
@@ -824,6 +842,33 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["NoMembership"];
+        };
+    };
+    updateMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MePatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["NoMembership"];
+            422: components["responses"]["Invalid"];
         };
     };
     listStages: {

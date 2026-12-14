@@ -16,10 +16,13 @@ import type {
   LeadPatch,
   LeadProposal,
   LeadProposalInput,
+  MePatch,
   ModuleKey,
   PropertyRef,
   Unit,
 } from "@/lib/api/types";
+
+import { avatarPath } from "@/lib/avatars";
 
 import { db, digitCount, newId, normalizePhone, nowIso, phoneFragment, save } from "./db";
 import type { AguavistaLotRecord, ClientRecord, InteractionRecord, InteractionTypeRecord, LeadRecord, OrgRecord, UnitRecord, UserRecord } from "./seed";
@@ -106,7 +109,16 @@ export const hasModule = (org_id: string, key: ModuleKey) => activeModules(org_i
 
 // ───────── shaping ─────────
 
-const toAgent = (u: UserRecord): Agent => ({ id: u.id, name: u.name, role: u.role });
+function toMe(ctx: Ctx) {
+  const u = ctx.user;
+  return {
+    user: { id: u.id, name: u.name, email: u.email, role: u.role, avatar_path: u.avatar_path ?? null },
+    organization: { id: ctx.org.id, slug: ctx.org.slug, name: ctx.org.name, branding: ctx.org.branding },
+    modules: activeModules(ctx.org.id),
+  };
+}
+
+const toAgent = (u: UserRecord): Agent => ({ id: u.id, name: u.name, role: u.role, avatar_path: u.avatar_path ?? null });
 
 function propertyRef(org_id: string, l: Pick<LeadRecord, "unit_id" | "development_id">): PropertyRef | null {
   if (l.unit_id) {
@@ -291,6 +303,7 @@ const TEXT_LIMITS: Record<string, [label: string, max: number]> = {
   note: ["Nota", 5000],
   body: ["Texto", 5000],
   lost_reason: ["Motivo", 500],
+  avatar_path: ["Foto", 200],
   q: ["Búsqueda", 200],
   city: ["Ciudad", 200],
 };
@@ -368,13 +381,28 @@ export const handlers = [
 
   http.get(
     `${API}/me`,
-    authed(({ ctx }) =>
-      HttpResponse.json({
-        user: { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, role: ctx.user.role },
-        organization: { id: ctx.org.id, slug: ctx.org.slug, name: ctx.org.name, branding: ctx.org.branding },
-        modules: activeModules(ctx.org.id),
-      }),
-    ),
+    authed(({ ctx }) => HttpResponse.json(toMe(ctx))),
+  ),
+
+  // The user edits their own name and photo (the photo is uploaded first: lib/avatars.ts).
+  http.patch(
+    `${API}/me`,
+    authed(async ({ request, ctx }) => {
+      const body = (await request.json()) as MePatch;
+      if (notText(body, ["name", "avatar_path"])) return INVALID_BODY();
+      if (body.name === null || (typeof body.name === "string" && !body.name.trim())) return problem(422, "Completá el nombre", "invalid", "name");
+      const bad = badText({ name: body.name, avatar_path: body.avatar_path });
+      if (bad) return bad;
+      const path = blankToNull(body.avatar_path);
+      if (path) {
+        if (path !== avatarPath(ctx.org.id, ctx.user.id)) return problem(422, "Foto inválida", "invalid", "avatar_path");
+        if (!db().avatars?.[path]) return problem(422, "Subí la foto antes de guardarla", "invalid", "avatar_path");
+      }
+      if (typeof body.name === "string") ctx.user.name = body.name.trim();
+      if (body.avatar_path !== undefined) ctx.user.avatar_path = path;
+      save();
+      return HttpResponse.json(toMe(ctx));
+    }),
   ),
 
   http.get(

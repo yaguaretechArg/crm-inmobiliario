@@ -117,7 +117,7 @@ class TestCreate:
             "llamada",
             None,
         )
-        assert got["author"] == {"id": str(AGENT_A), "name": "Agente Alfa", "role": "agent"}
+        assert got["author"] == {"id": str(AGENT_A), "name": "Agente Alfa", "role": "agent", "avatar_path": None}
         after = client.get(f"/api/v1/leads/{lead['id']}", headers=auth(token)).json()
         assert after["last_interaction_at"] == got["occurred_at"]
 
