@@ -23,11 +23,20 @@ LOTS = sql.SQL("""
 select u.id as unit_id, l.number, l.block, l.sector,
        case when u.kind = 'lote' then 'lote' else 'casa' end as kind,
        u.area_m2, l.front_m, u.price, u.currency, u.status, l.features, l.polygon, l.approximate, u.cover_path,
+       sc.from_status as change_from, sc.to_status as change_to, sc.changed_at as change_at, sc.by_id, sc.by_name,
        (select count(*) from public.leads le
         join public.stages s on s.id = le.stage_id and s.kind = 'open'
         where le.unit_id = u.id) as open_lead_count
 from public.aguavista_lots l
 join public.units u on u.id = l.unit_id
+left join lateral (
+  select c.from_status, c.to_status, c.changed_at, p.id as by_id, p.full_name as by_name
+  from public.unit_status_changes c
+  left join public.profiles p on p.id = c.changed_by
+  where c.unit_id = u.id
+  order by c.changed_at desc, c.id desc
+  limit 1
+) sc on true
 """)
 
 
@@ -37,7 +46,15 @@ def _settings(request: Request) -> Settings:
 
 
 def _lot(request: Request, row: dict[str, Any]) -> AguavistaLot:
-    return AguavistaLot.model_validate({**row, "cover_url": public_url(_settings(request), row["cover_path"])})
+    # The last status change (unit_status_changes, written by a trigger); `by` is null for an
+    # import or once the user is deleted.
+    change = None
+    if row["change_at"] is not None:
+        by = {"id": row["by_id"], "name": row["by_name"]} if row["by_id"] is not None else None
+        change = {"from_status": row["change_from"], "to_status": row["change_to"], "at": row["change_at"], "by": by}
+    return AguavistaLot.model_validate(
+        {**row, "cover_url": public_url(_settings(request), row["cover_path"]), "last_status_change": change}
+    )
 
 
 @router.get("/lots", response_model=list[AguavistaLot], operation_id="listAguavistaLots")

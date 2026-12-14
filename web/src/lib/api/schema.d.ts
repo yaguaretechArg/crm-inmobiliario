@@ -315,7 +315,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Cambia el estado del lote (actualiza `units.status`). Supuesto a validar con Solari - lo puede hacer cualquier miembro. */
+        /** Cambia el estado del lote (actualiza `units.status`). Supuesto a validar con Solari - lo puede hacer cualquier miembro. Cada cambio queda registrado con autor y fecha (`last_status_change`). */
         patch: operations["updateAguavistaLot"];
         trace?: never;
     };
@@ -650,6 +650,19 @@ export interface components {
             approximate: boolean;
             open_lead_count: number;
             cover_url: string | null;
+            /** @description El último cambio de estado (quién y cuándo), o null si nunca cambió. */
+            last_status_change: components["schemas"]["StatusChange"] | null;
+        };
+        StatusChange: {
+            from_status: components["schemas"]["UnitStatus"];
+            to_status: components["schemas"]["UnitStatus"];
+            /** Format: date-time */
+            at: string;
+            /** @description Quién lo cambió; null si fue una importación o se borró el usuario. */
+            by: {
+                id: string;
+                name: string;
+            } | null;
         };
     };
     responses: {

@@ -280,6 +280,14 @@ select t.ok((select last_interaction_at > '2026-11-01T12:00:00Z' from leads wher
 select t.ok(t.affected($$ update units set price = 1 $$) = 0, 'agent cannot edit the catalog');
 select public.aguavista_set_lot_status('20000000-0000-0000-0000-00000000000a', 'reservado');
 select t.ok((select status from units where id = '20000000-0000-0000-0000-00000000000a') = 'reservado', 'any member changes a lot status through the module');
+select t.ok((select row(from_status, to_status, changed_by)::text from unit_status_changes where unit_id = '20000000-0000-0000-0000-00000000000a')
+            = '(disponible,reservado,00000000-0000-0000-0000-0000000000a2)',
+  'a status change keeps who made it and the status before');
+select t.throws($$ insert into unit_status_changes (org_id, unit_id, from_status, to_status)
+  values ('$$ || current_setting('t.org_a') || $$', '20000000-0000-0000-0000-00000000000a', 'reservado', 'vendido') $$,
+  '42501', 'nobody writes the status history by hand');
+select t.throws($$ update unit_status_changes set to_status = 'vendido' $$, '42501', 'the status history cannot be edited');
+select t.throws($$ delete from unit_status_changes $$, '42501', 'the status history cannot be deleted');
 select t.throws($$ select public.aguavista_set_lot_status('20000000-0000-0000-0000-00000000000b', 'vendido') $$,
   'P0002', 'a lot of B is not found');
 
@@ -316,6 +324,12 @@ select t.throws($$ update leads set assigned_agent_id = '00000000-0000-0000-0000
 select t.ok(t.affected($$ update leads set channel = 'otro' where id = '40000000-0000-0000-0000-00000000000b' $$) = 0,
   'admin cannot touch leads of B');
 select t.ok(t.affected($$ update units set price = 1100 where id = '20000000-0000-0000-0000-00000000000a' $$) = 1, 'admin edits the catalog');
+select t.ok((select count(*) from unit_status_changes where unit_id = '20000000-0000-0000-0000-00000000000a') = 1,
+  'editing other columns of a unit does not log a status change');
+update units set status = 'vendido' where id = '20000000-0000-0000-0000-00000000000a';
+select t.ok((select changed_by from unit_status_changes where unit_id = '20000000-0000-0000-0000-00000000000a' order by changed_at desc, id desc limit 1)
+            = '00000000-0000-0000-0000-0000000000a1',
+  'a status change through the Data API is logged too, with its author');
 select t.ok(t.affected($$ update aguavista_lots set sector = sector $$) = 1, 'admin edits module rows when the module is on');
 select t.ok(t.affected($$ insert into storage.objects (bucket_id, name) values ('org-files', '$$ || current_setting('t.org_a') || $$/logo.png') $$) = 1,
   'admin uploads to their organization''s folder');
@@ -344,6 +358,7 @@ select t.throws($$ insert into aguavista_lots (unit_id, org_id, number, block, s
   values ('20000000-0000-0000-0000-00000000000b', '$$ || current_setting('t.org_b') || $$', '2', '1', 'x') $$,
   '42501', 'admin cannot write module rows when the module is off');
 select t.ok((select count(*) from clients) = 1 and (select count(*) from leads) = 1, 'B sees only its own data');
+select t.ok((select count(*) from unit_status_changes) = 0, 'B does not see the status history of A');
 select t.ok((select count(*) from storage.objects) = 0, 'B does not see files of A');
 select t.throws($$ select public.aguavista_set_lot_status('20000000-0000-0000-0000-00000000000b', 'vendido') $$,
   'P0002', 'the module function answers not found when the module is off');
@@ -404,5 +419,20 @@ select t.ok((select array_agg(phone_normalized order by name) from clients where
 select t.throws($$ update clients set notes = 'x' where id = '30000000-0000-0000-0000-0000000000b2' $$,
   '23505', 'editing the listed duplicate answers 409 until it is merged');
 select t.throws($$ select app.set_phone_country(gen_random_uuid(), '595') $$, 'P0002', 'an unknown organization is not found');
+
+-- An import with the service role (no user): the change is logged without author.
+select set_config('request.jwt.claims', '', false);
+update units set status = 'disponible' where id = '20000000-0000-0000-0000-00000000000a';
+select t.ok((select row(to_status, changed_by)::text from unit_status_changes where unit_id = '20000000-0000-0000-0000-00000000000a'
+             order by changed_at desc, id desc limit 1) = '(disponible,)',
+  'a change without a user is logged without author');
+-- Deleting the author's user keeps the change, without author.
+update units set status = 'reservado' where id = '20000000-0000-0000-0000-00000000000a';
+update unit_status_changes set changed_by = '00000000-0000-0000-0000-0000000000a3'
+  where id = (select id from unit_status_changes order by changed_at desc, id desc limit 1);
+delete from auth.users where id = '00000000-0000-0000-0000-0000000000a3';
+select t.ok((select count(*) from unit_status_changes where unit_id = '20000000-0000-0000-0000-00000000000a') = 4
+            and not exists (select 1 from unit_status_changes where changed_by = '00000000-0000-0000-0000-0000000000a3'),
+  'deleting the author keeps the status change, without author');
 
 \echo 'all RLS tests passed'

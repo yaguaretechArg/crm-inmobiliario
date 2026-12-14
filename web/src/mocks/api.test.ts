@@ -160,6 +160,20 @@ describe("módulo aguavista: lotes del master plan", () => {
     expect((await call(SOLARI_AGENT, "PATCH", `/modules/aguavista/lots/${lot.unit_id}`, { status: "regalado" })).status).toBe(422);
     expect((await call(RC_ADMIN, "PATCH", `/modules/aguavista/lots/${lot.unit_id}`, { status: "vendido" })).status).toBe(404);
   });
+
+  it("cada cambio de estado guarda quién y cuándo, como la API", async () => {
+    type Change = { from_status: string; to_status: string; at: string; by: { id: string; name: string } | null };
+    type LotWithChange = Lot & { last_status_change: Change | null };
+    const lots = async () => (await call<LotWithChange[]>(SOLARI_AGENT, "GET", "/modules/aguavista/lots")).data;
+    const lot = (await lots()).find((l) => l.status === "disponible" && l.last_status_change === null)!;
+    expect(lot.last_status_change).toBeNull(); // never changed
+    const r = await call<LotWithChange>(SOLARI_ADMIN, "PATCH", `/modules/aguavista/lots/${lot.unit_id}`, { status: "vendido" });
+    expect(r.data.last_status_change).toMatchObject({ from_status: "disponible", to_status: "vendido", by: { id: SOLARI_ADMIN, name: "Laura Benítez" } });
+    expect((await lots()).find((l) => l.unit_id === lot.unit_id)!.last_status_change).toEqual(r.data.last_status_change);
+    // Sending the same status is not a change.
+    await call(SOLARI_AGENT, "PATCH", `/modules/aguavista/lots/${lot.unit_id}`, { status: "vendido" });
+    expect((await lots()).find((l) => l.unit_id === lot.unit_id)!.last_status_change?.by?.id).toBe(SOLARI_ADMIN);
+  });
 });
 
 describe("motivo de pérdida", () => {

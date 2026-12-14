@@ -161,7 +161,17 @@ function toLot(l: AguavistaLotRecord): AguavistaLot | null {
     approximate: l.approximate,
     open_lead_count: open,
     cover_url: u.cover_url,
+    last_status_change: lastStatusChange(u.id),
   };
+}
+
+/** The last status change of a unit, as the API returns it (`by` is null without a user). */
+function lastStatusChange(unitId: string): AguavistaLot["last_status_change"] {
+  const changes = (db().unit_status_changes ?? []).filter((c) => c.unit_id === unitId);
+  const last = changes[changes.length - 1];
+  if (!last) return null;
+  const user = last.changed_by ? db().users.find((x) => x.id === last.changed_by) : undefined;
+  return { from_status: last.from_status, to_status: last.to_status, at: last.changed_at, by: user ? { id: user.id, name: user.name } : null };
 }
 
 function toClientSummary(c: ClientRecord): ClientSummary {
@@ -671,6 +681,10 @@ export const handlers = [
       if (!lot || !unit) return notFound();
       const { status } = (await request.json()) as { status: string };
       if (!["disponible", "reservado", "vendido"].includes(status)) return problem(422, "Estado inválido", "invalid");
+      if (unit.status !== status) {
+        const changes = (db().unit_status_changes ??= []);
+        changes.push({ org_id: ctx.org.id, unit_id: unit.id, from_status: unit.status, to_status: status as UnitRecord["status"], changed_by: ctx.user.id, changed_at: nowIso() });
+      }
       unit.status = status as UnitRecord["status"];
       save();
       return HttpResponse.json(toLot(lot));
