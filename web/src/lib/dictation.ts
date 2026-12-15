@@ -37,6 +37,8 @@ export function dictationErrorMessage(code: string): string {
 export function useDictation(onText: (phrase: string) => void) {
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** What is being heard right now and is not final yet; shown live so the person sees it works. */
+  const [interim, setInterim] = useState("");
   const rec = useRef<Recognition | null>(null);
   const cb = useRef(onText);
   useEffect(() => {
@@ -56,14 +58,20 @@ export function useDictation(onText: (phrase: string) => void) {
     const r = new Ctor();
     r.lang = "es-AR";
     r.continuous = true;
-    r.interimResults = false;
+    r.interimResults = true;
     r.onresult = (e) => {
-      for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) cb.current(e.results[i][0].transcript.trim());
+      let partial = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) cb.current(e.results[i][0].transcript.trim());
+        else partial += e.results[i][0].transcript;
+      }
+      setInterim(partial.trim());
     };
     r.onerror = (e) => setError(dictationErrorMessage(e.error));
     r.onend = () => {
       rec.current = null;
       setListening(false);
+      setInterim("");
     };
     setError(null);
     rec.current = r;
@@ -71,5 +79,5 @@ export function useDictation(onText: (phrase: string) => void) {
     r.start();
   }, []);
 
-  return { supported, listening, error, toggle };
+  return { supported, listening, interim, error, toggle };
 }

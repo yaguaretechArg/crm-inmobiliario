@@ -214,6 +214,39 @@ a {
   }
 }
 
+/* Dictation: a pulsing dot and sound bars say "the microphone is listening". */
+@keyframes listen-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--negative) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+@keyframes listen-bar {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.listen-dot {
+  animation: listen-pulse 1.4s ease-out infinite;
+}
+.listen-bar {
+  transform-origin: center;
+  animation: listen-bar 0.9s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * 120ms);
+}
+@media (prefers-reduced-motion: reduce) {
+  .listen-dot,
+  .listen-bar {
+    animation: none;
+  }
+}
+
 /* A route change: the new screen arrives, it does not pop. */
 .anim-page {
   animation: rise var(--dur-slow) var(--ease-out) both;
