@@ -318,6 +318,24 @@ function badText(fields: Record<string, unknown>) {
   }
   return null;
 }
+// A moment with its zone, the same pattern as the API (api/src/crm_api/leads_sql.py, MOMENT): seconds
+// and fractions optional, Z or an offset required. The date itself must exist (no 2026-02-30).
+const MOMENT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(?:Z|[+-]([01]\d|2[0-3]):([0-5]\d))$/;
+function badMoment(value: string | null, key: string, label: string) {
+  if (value === null) return null;
+  const m = MOMENT.exec(value);
+  const ok =
+    m !== null &&
+    (() => {
+      const [y, mo, d, h, mi, s, oh, om] = m.slice(1).map((v) => (v === undefined ? 0 : Number(v)));
+      const day = new Date(Date.UTC(y, mo - 1, d));
+      return (
+        day.getUTCFullYear() === y && day.getUTCMonth() === mo - 1 && day.getUTCDate() === d &&
+        h < 24 && mi < 60 && s < 60 && oh < 24 && om < 60
+      );
+    })();
+  return ok ? null : problem(422, `${label}: usá fecha, hora y zona (por ejemplo 2026-12-01T00:00:00-03:00)`, "invalid", key);
+}
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const badEmail = (email: unknown) => typeof email === "string" && email.trim() !== "" && !EMAIL.test(email.trim());
 const cleanOptional = (v: string | null | undefined) => v?.trim() || null;
@@ -525,6 +543,16 @@ export const handlers = [
       const q = p.get("q")?.trim();
       const bad = badText({ q });
       if (bad) return bad;
+      // The period, like the API: a moment with its zone, from inclusive, to exclusive.
+      const since = p.get("created_from");
+      const until = p.get("created_to");
+      const badSince = badMoment(since, "created_from", "Desde");
+      if (badSince) return badSince;
+      const badUntil = badMoment(until, "created_to", "Hasta");
+      if (badUntil) return badUntil;
+      if (since !== null && until !== null && Date.parse(since) > Date.parse(until)) {
+        return problem(422, "El período termina antes de empezar", "invalid", "created_to");
+      }
       // A filter present but empty ("?stage_id=") matches nothing, as in the API (it is not an id);
       // only an absent filter means "all". A channel outside the contract is 422, as in the API.
       if (channel !== null && !validChannel.has(channel)) return INVALID_BODY();
@@ -532,6 +560,8 @@ export const handlers = [
       if (agent !== null) rows = rows.filter((l) => (agent === "none" ? l.assigned_agent_id === null : l.assigned_agent_id === agent));
       if (channel !== null) rows = rows.filter((l) => l.channel === channel);
       if (unit !== null) rows = rows.filter((l) => l.unit_id === unit);
+      if (since !== null) rows = rows.filter((l) => Date.parse(l.created_at) >= Date.parse(since));
+      if (until !== null) rows = rows.filter((l) => Date.parse(l.created_at) < Date.parse(until));
       if (dev !== null) {
         const unitsOfDev = new Set(db().units.filter((u) => u.org_id === ctx.org.id && u.development_id === dev).map((u) => u.id));
         rows = rows.filter((l) => l.development_id === dev || (l.unit_id !== null && unitsOfDev.has(l.unit_id)));

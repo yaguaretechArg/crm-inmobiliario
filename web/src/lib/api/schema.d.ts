@@ -1043,6 +1043,10 @@ export interface operations {
                 unit_id?: string;
                 /** @description Nombre o teléfono del cliente; el nombre sin distinguir mayúsculas ni tildes */
                 q?: string;
+                /** @description Leads creados desde este momento (inclusivo). Fecha y hora con zona, por ejemplo `2026-12-01T00:00:00-03:00` (o terminada en `Z`); los segundos y sus fracciones son opcionales. El front arma los límites del período con la zona del navegador. Sin zona, o en otro formato, **422**. */
+                created_from?: string;
+                /** @description Leads creados antes de este momento (exclusivo), así dos períodos seguidos no se superponen. Mismo formato que `created_from`; si es anterior a `created_from`, **422**. */
+                created_to?: string;
             };
             header?: never;
             path?: never;
@@ -1060,6 +1064,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            422: components["responses"]["Invalid"];
         };
     };
     createLead: {
