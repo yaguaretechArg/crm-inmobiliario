@@ -7,7 +7,17 @@ from psycopg import sql
 from ..auth import Caller, get_caller
 from ..db import Conn, Database
 from ..errors import ApiProblem, not_found
-from ..leads_sql import SELECT, as_uuid, folded_match, get_lead, like_pattern, phone_fragment, query_text, to_lead
+from ..leads_sql import (
+    SELECT,
+    as_uuid,
+    folded_match,
+    get_lead,
+    like_pattern,
+    phone_fragment,
+    query_moment,
+    query_text,
+    to_lead,
+)
 from ..schemas import MAX_SEARCH, Channel, Lead, LeadInput, LeadPatch
 from .clients import client_exists
 
@@ -28,10 +38,16 @@ def list_leads(
     development_id: str | None = None,
     unit_id: str | None = None,
     q: str | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
     caller: Caller = Depends(get_caller),
 ) -> list[Lead]:
     """Leads de la organización con filtros. Todos los asesores ven todos los leads."""
     text = query_text(q, "q", "Búsqueda", MAX_SEARCH)
+    since = query_moment(created_from, "created_from", "Desde")
+    until = query_moment(created_to, "created_to", "Hasta")
+    if since is not None and until is not None and since > until:
+        raise ApiProblem(422, "El período termina antes de empezar", "invalid", detail="created_to")
     where: list[sql.Composable] = []
     params: list[Any] = []
     # An id filter that is not a UUID cannot match anything.
@@ -61,6 +77,13 @@ def list_leads(
         # Leads on a unit of the development count as leads of the development.
         where.append(sql.SQL("(l.development_id = %s or u.development_id = %s)"))
         params += [parsed, parsed]
+    # The period: from inclusive, to exclusive (contract), so consecutive periods do not overlap.
+    if since is not None:
+        where.append(sql.SQL("l.created_at >= %s"))
+        params.append(since)
+    if until is not None:
+        where.append(sql.SQL("l.created_at < %s"))
+        params.append(until)
     if text:
         cond = [folded_match("c.name")]
         params.append(text)

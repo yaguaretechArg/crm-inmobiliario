@@ -3,7 +3,9 @@
 Runs inside db.member_tx: RLS already limits every table to the caller's organization.
 """
 
+import re
 import uuid
+from datetime import datetime
 from typing import Any
 
 from psycopg import sql
@@ -103,3 +105,25 @@ def query_text(value: str | None, name: str, label: str, limit: int) -> str | No
         return clean_text(value, label, limit) or None
     except UserInputError as e:
         raise ApiProblem(422, str(e), "invalid", detail=name) from None
+
+
+# A moment with its time zone (RFC 3339): 2026-12-01T00:00:00-03:00, seconds and fractions optional,
+# Z or an offset required (fromisoformat alone takes +03:60). The mock (web/src/mocks/handlers.ts)
+# checks the same pattern. A date without zone would be counted in the server's zone (UTC), and from
+# 21:00 in Paraguay that is the next day: the front sends the period's limits in the browser's zone.
+MOMENT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)\Z")
+MOMENT_EXAMPLE = "2026-12-01T00:00:00-03:00"
+
+
+def query_moment(value: str | None, name: str, label: str) -> datetime | None:
+    """A date-and-time query parameter with its zone; anything else (also empty) is 422."""
+    if value is None:
+        return None
+    try:
+        if not MOMENT.match(value):
+            raise ValueError(value)
+        return datetime.fromisoformat(value)
+    except ValueError:  # the pattern, or a day or hour out of range (2026-02-30, 25:00)
+        raise ApiProblem(
+            422, f"{label}: usá fecha, hora y zona (por ejemplo {MOMENT_EXAMPLE})", "invalid", detail=name
+        ) from None

@@ -365,6 +365,63 @@ describe("filtros de leads", () => {
   });
 });
 
+describe("filtro de leads por período", () => {
+  // Three Solari leads moved to 2001 (no other lead is that old), around one day in -03:00, like the API test.
+  function dated() {
+    const [a, b, c] = db().leads.filter((l) => l.org_id === "org-solari");
+    a.created_at = "2001-03-01T02:59:59.000Z"; // 23:59:59 of the 28th in -03:00
+    b.created_at = "2001-03-01T03:00:00.000Z"; // 00:00 of the 1st in -03:00
+    c.created_at = "2001-03-02T03:00:00.000Z"; // 00:00 of the 2nd: the first moment outside the day
+    return { night_before: a.id, first_second: b.id, next_day: c.id };
+  }
+  const ids = async (query: Record<string, string>) =>
+    (await call<Lead[]>(SOLARI_AGENT, "GET", `/leads?${new URLSearchParams(query)}`)).data.map((l) => l.id);
+
+  it("un día en la zona del navegador incluye su comienzo y excluye su final", async () => {
+    const d = dated();
+    expect(await ids({ created_from: "2001-03-01T00:00:00-03:00", created_to: "2001-03-02T00:00:00-03:00" })).toEqual([d.first_second]);
+    expect(await ids({ created_from: "2001-03-01T03:00Z", created_to: "2001-03-02T03:00:00Z" })).toEqual([d.first_second]);
+    // URLSearchParams encodes the + of an offset ahead of UTC.
+    expect(await ids({ created_from: "2001-03-01T06:00:00+03:00", created_to: "2001-03-02T03:00:00.000Z" })).toEqual([d.first_second]);
+    expect(await ids({ created_to: "2001-03-01T00:00:00-03:00" })).toEqual([d.night_before]);
+    const since = await ids({ created_from: "2001-03-02T00:00:00-03:00" });
+    expect(since).toContain(d.next_day);
+    expect(since).not.toContain(d.first_second);
+    expect(await ids({ created_from: "2001-03-01T03:00:00Z", created_to: "2001-03-01T03:00:00Z" })).toEqual([]);
+    // Far years are accepted, like the API (a year from 0 to 99 is not 1900 + year).
+    expect(await ids({ created_to: "0050-06-01T00:00:00Z" })).toEqual([]);
+    expect((await ids({ created_from: "0050-06-01T00:00:00Z" })).length).toBeGreaterThan(3);
+    expect(await ids({ created_from: "9999-12-31T23:59:59-03:00" })).toEqual([]);
+  });
+
+  it("sin zona o con otro formato es 422, como la API", async () => {
+    const bad = [
+      "2001-03-01",
+      "2001-03-01T00:00:00",
+      "",
+      "   ",
+      "2001-03-01 00:00:00-03:00",
+      "2001-03-01T00:00:00 03:00",
+      "2001-02-30T00:00:00Z",
+      "2001-03-01T24:00:00Z",
+      "2001-03-01T00:00:00+24:00",
+      "2001-03-01T00:00:00+03:60",
+      "2001-03-01T00:00:00.1234567Z",
+      "2001-03-01T00:00:00Z\n",
+      "2001-03-01T00:00:00Z\u0000",
+      "1".repeat(5000),
+    ];
+    for (const value of bad) {
+      for (const [key, label] of [["created_from", "Desde"], ["created_to", "Hasta"]]) {
+        const r = await call<{ title: string; detail: string }>(SOLARI_ADMIN, "GET", `/leads?${new URLSearchParams({ [key]: value })}`);
+        expect([value, r.status, r.data.title, r.data.detail]).toEqual([value, 422, `${label}: usá fecha, hora y zona (por ejemplo 2026-12-01T00:00:00-03:00)`, key]);
+      }
+    }
+    const r = await call<{ title: string; detail: string }>(SOLARI_ADMIN, "GET", `/leads?${new URLSearchParams({ created_from: "2001-03-02T00:00:00-03:00", created_to: "2001-03-01T00:00:00-03:00" })}`);
+    expect([r.status, r.data.title, r.data.detail]).toEqual([422, "El período termina antes de empezar", "created_to"]);
+  });
+});
+
 describe("validación de textos y del inmueble", () => {
   it("rechaza NUL, textos más largos que el contrato y un email mal escrito, con el mensaje de la API", async () => {
     const title = async (method: string, path: string, body?: unknown) => {

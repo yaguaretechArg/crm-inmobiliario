@@ -94,6 +94,92 @@ class TestList:
         assert_problem(client.get("/api/v1/leads", params={"channel": "fax"}, headers=auth(token)), 422, "invalid")
 
 
+@pytest.fixture(scope="class")
+def dated(app_client: TestClient, mint: Mint, schema: str) -> dict[str, str]:
+    """Three leads of their own, created in 2001 (no other lead is that old), around one day in -03:00."""
+    ids = {name: _new_lead(app_client, mint, None) for name in ("night_before", "first_second", "next_day")}
+    when = {
+        "night_before": "2001-03-01T02:59:59Z",  # 23:59:59 of the 28th in -03:00
+        "first_second": "2001-03-01T03:00:00Z",  # 00:00 of the 1st in -03:00
+        "next_day": "2001-03-02T03:00:00Z",  # 00:00 of the 2nd: the first moment outside the day
+    }
+    with psycopg.connect(schema, autocommit=True) as conn:
+        for name, moment in when.items():
+            conn.execute("update leads set created_at = %s where id = %s", (moment, ids[name]))
+    return ids
+
+
+class TestPeriod:
+    """created_from (inclusive) and created_to (exclusive), moments with their zone (contract 0.4.1)."""
+
+    def test_a_day_in_the_browsers_zone_includes_its_start_and_excludes_its_end(
+        self, client: TestClient, mint: Mint, dated: dict[str, str]
+    ) -> None:
+        token = mint(AGENT_A)
+        day = {"created_from": "2001-03-01T00:00:00-03:00", "created_to": "2001-03-02T00:00:00-03:00"}
+        assert _ids(client, token, **day) == [dated["first_second"]]
+        # The same moments written in UTC, with an offset ahead of UTC (the + is sent encoded) or with fractions.
+        assert _ids(client, token, created_from="2001-03-01T03:00Z", created_to="2001-03-02T03:00:00Z") == [
+            dated["first_second"]
+        ]
+        assert _ids(client, token, created_from="2001-03-01T06:00:00+03:00", created_to="2001-03-02T03:00:00.000Z") == [
+            dated["first_second"]
+        ]
+
+    def test_only_one_limit_and_combined_with_other_filters(
+        self, client: TestClient, mint: Mint, dated: dict[str, str], crm: dict[str, str]
+    ) -> None:
+        token = mint(ADMIN_A)
+        before = set(_ids(client, token, created_to="2001-03-01T00:00:00-03:00"))
+        assert before == {dated["night_before"]}
+        since = set(_ids(client, token, created_from="2001-03-02T00:00:00-03:00"))
+        assert dated["next_day"] in since and crm["lead_marcos_lot"] in since and dated["first_second"] not in since
+        assert _ids(client, token, created_to="2001-03-03T00:00:00Z", channel="whatsapp") == []
+        assert set(_ids(client, token, created_to="2001-03-03T00:00:00Z", channel="web")) == set(dated.values())
+        # An empty period (from = to) has no leads; it is not an error.
+        assert _ids(client, token, created_from="2001-03-01T03:00:00Z", created_to="2001-03-01T03:00:00Z") == []
+        # Far years are accepted, in the mock too (where a year from 0 to 99 must not become 1900 + year).
+        assert _ids(client, token, created_to="0050-06-01T00:00:00Z") == []
+        assert set(dated.values()) <= set(_ids(client, token, created_from="0050-06-01T00:00:00Z"))
+        assert _ids(client, token, created_from="9999-12-31T23:59:59-03:00") == []
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "2001-03-01",  # a date without time
+            "2001-03-01T00:00:00",  # without zone: it would be counted in UTC
+            "",
+            "   ",
+            "2001-03-01 00:00:00-03:00",  # a space instead of T (also what an unencoded + becomes)
+            "2001-03-01T00:00:00 03:00",
+            "2001-02-30T00:00:00Z",  # a day that does not exist
+            "2001-03-01T24:00:00Z",
+            "2001-03-01T00:00:00+24:00",
+            "2001-03-01T00:00:00+03:60",
+            "2001-03-01T00:00:00.1234567Z",  # more than microseconds
+            "2001-03-01T00:00:00Z\n",
+            "2001-03-01T00:00:00Z\u0000",
+            "1" * 5000,
+        ],
+    )
+    def test_a_moment_without_zone_or_malformed_is_422(self, client: TestClient, mint: Mint, value: str) -> None:
+        token = mint(ADMIN_A)
+        for key, label in (("created_from", "Desde"), ("created_to", "Hasta")):
+            r = client.get("/api/v1/leads", params={key: value}, headers=auth(token))
+            problem = assert_problem(r, 422, "invalid")
+            assert problem["title"] == f"{label}: usá fecha, hora y zona (por ejemplo 2026-12-01T00:00:00-03:00)"
+            assert problem["detail"] == key
+
+    def test_a_period_that_ends_before_it_starts_is_422(self, client: TestClient, mint: Mint) -> None:
+        r = client.get(
+            "/api/v1/leads",
+            params={"created_from": "2001-03-02T00:00:00-03:00", "created_to": "2001-03-01T00:00:00-03:00"},
+            headers=auth(mint(ADMIN_A)),
+        )
+        problem = assert_problem(r, 422, "invalid")
+        assert (problem["title"], problem["detail"]) == ("El período termina antes de empezar", "created_to")
+
+
 class TestGet:
     def test_the_lead_with_its_client_property_and_agent(
         self, client: TestClient, mint: Mint, crm: dict[str, str]

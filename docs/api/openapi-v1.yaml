@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM inmobiliario — API v1
-  version: 0.4.0
+  version: 0.4.1
   description: |
     Contrato entre el front (Next.js) y la API (FastAPI en Lambda).
 
@@ -158,11 +158,25 @@ paths:
         - { name: development_id, in: query, schema: { type: string } }
         - { name: unit_id, in: query, schema: { type: string } }
         - { name: q, in: query, schema: { type: string, maxLength: 200 }, description: "Nombre o teléfono del cliente; el nombre sin distinguir mayúsculas ni tildes" }
+        - name: created_from
+          in: query
+          schema: { type: string, format: date-time }
+          description: >-
+            Leads creados desde este momento (inclusivo). Fecha y hora con zona, por ejemplo
+            `2026-12-01T00:00:00-03:00` (o terminada en `Z`); los segundos y sus fracciones son opcionales.
+            El front arma los límites del período con la zona del navegador. Sin zona, o en otro formato, **422**.
+        - name: created_to
+          in: query
+          schema: { type: string, format: date-time }
+          description: >-
+            Leads creados antes de este momento (exclusivo), así dos períodos seguidos no se superponen. Mismo
+            formato que `created_from`; si es anterior a `created_from`, **422**.
       responses:
         "200":
           description: OK
           content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Lead" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/Invalid" }
     post:
       tags: [leads]
       operationId: createLead
