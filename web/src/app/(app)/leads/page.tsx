@@ -8,6 +8,7 @@ import { BoardSkeleton, filterAgents, filtersFromParams, filtersToQuery, LeadCar
 import { ButtonLink, Card, EmptyState, ErrorBox, PageHeader, Pill, Spinner } from "@/components/ui";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { Icon } from "@/components/ui/icon";
+import { LostReasonDialog } from "@/components/domain/lost-reason";
 import { errorText, useAgents, useDevelopments, useLeads, useMe, useStages, useUpdateLead, type LeadFilters } from "@/lib/api/queries";
 import type { Lead, Stage } from "@/lib/api/types";
 import { ago, CHANNEL_LABEL, cn } from "@/lib/format";
@@ -109,11 +110,22 @@ function Board({ leads, stages, userId, isAdmin }: { leads: Lead[]; stages: Stag
     return () => clearTimeout(t);
   }, [landed]);
 
+  // A move to a "lost" stage waits here until the user says why (or skips the reason).
+  const [askLost, setAskLost] = useState<{ leadId: string; stageId: string } | null>(null);
+
   const drop = (stageId: string, leadId: string) => {
     setOver(null);
     setDragging(null);
     const lead = leads.find((l) => l.id === leadId);
     if (!lead || stageOf(lead) === stageId) return;
+    if (stages.find((s) => s.id === stageId)?.kind === "lost") {
+      setAskLost({ leadId, stageId });
+      return;
+    }
+    move(leadId, stageId);
+  };
+
+  const move = (leadId: string, stageId: string, lostReason?: string | null) => {
     setError(null);
     setMoved((m) => ({ ...m, [leadId]: stageId }));
     setLanded(leadId);
@@ -123,7 +135,7 @@ function Board({ leads, stages, userId, isAdmin }: { leads: Lead[]; stages: Stag
         return rest;
       });
     update.mutate(
-      { id: leadId, patch: { stage_id: stageId } },
+      { id: leadId, patch: lostReason ? { stage_id: stageId, lost_reason: lostReason } : { stage_id: stageId } },
       {
         onSuccess: forget,
         onError: (e) => {
@@ -137,6 +149,17 @@ function Board({ leads, stages, userId, isAdmin }: { leads: Lead[]; stages: Stag
   return (
     <div className="space-y-3">
       {error && <ErrorBox>{error}</ErrorBox>}
+      {askLost && (
+        <LostReasonDialog
+          clientName={leads.find((l) => l.id === askLost.leadId)?.client.name ?? "El lead"}
+          onCancel={() => setAskLost(null)}
+          onConfirm={(reason) => {
+            const { leadId, stageId } = askLost;
+            setAskLost(null);
+            move(leadId, stageId, reason);
+          }}
+        />
+      )}
       <p className="text-small text-faint">
         <span className="pointer-coarse:hidden">Arrastrá una tarjeta para cambiarla de etapa.</span>
         <span className="hidden pointer-coarse:inline">Deslizá de costado para ver cada etapa. Para cambiar una tarjeta de etapa, tocá «Mover».</span>
