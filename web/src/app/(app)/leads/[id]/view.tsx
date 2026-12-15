@@ -98,7 +98,7 @@ export default function LeadPage() {
             <CardHeader title="Recorrido" subtitle={canEdit ? "Tocá una etapa para mover el lead." : undefined} />
             <div className="px-4 pb-4 pt-5">
               <StageTrack stages={stages.data} currentId={l.stage_id} disabled={!canEdit || update.isPending} onPick={pickStage} />
-              {stage?.kind === "lost" && l.lost_reason && <p className="mt-3 text-small text-muted">Motivo: {l.lost_reason}</p>}
+              {stage?.kind === "lost" && l.lost_reason && <p className="mt-3 text-body text-muted">Motivo: {l.lost_reason}</p>}
             </div>
           </Card>
 

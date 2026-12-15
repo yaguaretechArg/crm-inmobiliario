@@ -42,8 +42,8 @@ export function LostReasonDialog({ clientName, onConfirm, onCancel }: { clientNa
         }}
       >
         <div>
-          <h2 className="text-[17px] font-semibold">Pasar a Perdido</h2>
-          <p className="mt-1 text-small text-muted">{clientName} sale del recorrido. Si querés, dejá el motivo para acordarte después.</p>
+          <h2 className="text-section font-semibold">Pasar a Perdido</h2>
+          <p className="mt-1 text-body text-muted">{clientName} sale del recorrido. Si querés, dejá el motivo para acordarte después.</p>
         </div>
         <Field label="Motivo (opcional)" hint={`${reason.length}/${MAX}`}>
           <Textarea rows={3} maxLength={MAX} value={text} onChange={(e) => setText(e.target.value)} placeholder="Por ejemplo: compró en otra inmobiliaria" autoFocus />
