@@ -70,7 +70,8 @@ teléfonos, emails ni inmuebles.
 formato del texto (un chat con horas, un teléfono con +595) ni de por dónde respondió el asesor.
 - operation: "compra" o "alquiler", si se entiende del texto; si no, "".
 - property_id: un `id` exacto del catálogo de abajo. Si el texto nombra una unidad concreta, el de esa \
-unidad; si nombra un desarrollo pero no una unidad, el del desarrollo; si no nombra ninguno, "".
+unidad; si nombra un desarrollo pero no una unidad, el del desarrollo; si lo que describe coincide con \
+varias unidades, el del desarrollo que nombra el texto; si no nombra ninguno, "".
 - interaction_type: la `key` del tipo de interacción de la lista de abajo que describe lo que pasó: \
 un mensaje o un chat del interesado pegado, la de mensaje; una llamada, la de llamada; una visita, \
 la de visita. La de la nota, solo para un comentario del asesor que no es ninguno de esos.

@@ -427,3 +427,133 @@ cases:
       property: "#TC2289"
       interaction: mensaje
       existing: null
+
+  - id: desarrollo-con-dos-unidades
+    about: Nombra un desarrollo con dos unidades parecidas, sin decir cuál; un chat que no dice de dónde viene
+    source: pegado
+    text: |
+      [18:02] Hola! Me interesan los departamentos en pozo de ZUBA PLAZA
+      [18:02] Es para comprar como inversión
+      [18:03] Soy Gustavo Ortiz, 0981 772 340
+    expected:
+      name: Gustavo Ortiz
+      phone: "0981772340"
+      email: null
+      channel: null
+      operation: compra
+      property: ZUBA PLAZA
+      interaction: mensaje
+      existing: null
+
+  - id: instagram-nombrado-y-unidad-concreta
+    about: Dice que escribe por Instagram y nombra una unidad por su número
+    source: pegado
+    text: |
+      Hola, te escribo por IG. Me interesa el depto amoblado de 1 dormitorio del San Rafael, la unidad 206, para comprar.
+      Me llamo Lorena Cáceres y mi WhatsApp es 0983 410 925
+    expected:
+      name: Lorena Cáceres
+      phone: "0983410925"
+      email: null
+      channel: instagram
+      operation: compra
+      property: "#VD1142"
+      interaction: mensaje
+      existing: null
+
+  - id: nota-del-asesor
+    about: Un recordatorio del asesor, no un contacto con el cliente
+    source: dictado
+    text: |
+      recordatorio sobre liliana gómez 0984 220 331 prefiere que la llamen después de las seis de la tarde le interesa alquilar en insignia soho 3
+    expected:
+      name: ["Liliana Gómez", "liliana gómez"]
+      phone: "0984220331"
+      email: null
+      channel: null
+      operation: alquiler
+      property: ["INSIGNIA SOHO3", "#AD2366"]  # the only unit for rent there
+      interaction: nota
+      existing: null
+
+  - id: llamada-con-terreno
+    about: El asesor dicta una llamada; el inmueble es una unidad suelta que se reconoce por el barrio
+    source: dictado
+    text: |
+      me llamó hugo benítez al 0972 818 909 quiere comprar el terreno de barrio fátima pregunta si se puede financiar
+    expected:
+      name: ["Hugo Benítez", "hugo benítez"]
+      phone: "0972818909"
+      email: null
+      channel: null
+      operation: compra
+      property: "#VT2097"
+      interaction: llamada
+      existing: null
+
+  - id: visita-con-varias-unidades
+    about: Una visita a un dúplex de un barrio con tres unidades parecidas y un desarrollo del mismo nombre
+    source: dictado
+    text: |
+      hoy le mostré un dúplex en barrio san francisco de cambyretá a rosa villalba 0985 640 112 le gustó y quiere comprar
+    expected:
+      name: ["Rosa Villalba", "rosa villalba"]
+      phone: "0985640112"
+      email: null
+      channel: null
+      operation: compra
+      property: Duplex Cambyreta - Barrio San Francisco
+      interaction: visita
+      existing: null
+
+  - id: referido-solo-email
+    about: Lo recomendó un conocido; deja solo el email y nombra un desarrollo sin unidades
+    source: pegado
+    text: |
+      Buenas tardes, me pasó su contacto mi primo que les compró el año pasado. Estoy buscando comprar en CASA RAIZ.
+      Soy Martín Insfrán, mi correo es martin.insfran@mail.test
+    expected:
+      name: Martín Insfrán
+      phone: null
+      email: martin.insfran@mail.test
+      channel: referido
+      operation: compra
+      property: CASA RAIZ
+      interaction: mensaje
+      existing: null
+
+  - id: formulario-web-cliente-existente
+    about: Un formulario de la web de un cliente que ya existe, con el teléfono en formato internacional
+    source: pegado
+    text: |
+      Nuevo mensaje desde el formulario de la web
+      Nombre: Ricardo Duarte
+      Teléfono: +595 983 555 103
+      Mensaje: Quiero comprar algo en Paraná Playa Costanera, ¿qué tienen disponible?
+    expected:
+      name: Ricardo Duarte
+      phone: "0983555103"
+      email: null
+      channel: web
+      operation: compra
+      property: PARANÁ PLAYA COSTANERA
+      interaction: mensaje
+      existing: Ricardo Duarte
+
+  - id: dos-telefonos-y-jopara
+    about: El asesor pasa su número en el chat; el del cliente es otro; jopará y sin inmueble concreto
+    source: pegado
+    text: |
+      Asesora: Te paso mi número por si acaso, 0981 000 111
+      Cliente: ok gracias, el mío es 0994 321 765
+      Cliente: che, aipota peteĩ departamento de alquiler en Asunción, 2 dormitorios
+      Cliente: Néstor Ramírez che réra
+    expected:
+      name: Néstor Ramírez
+      phone: "0994321765"
+      email: null
+      channel: null
+      operation: alquiler
+      property: null
+      interaction: mensaje
+      existing: null
