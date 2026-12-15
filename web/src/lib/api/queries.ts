@@ -105,6 +105,10 @@ export type LeadFilters = {
   development_id?: string;
   unit_id?: string;
   q?: string;
+  /** Moment with zone, inclusive (e.g. 2026-12-01T00:00:00-03:00). */
+  created_from?: string;
+  /** Moment with zone, exclusive. */
+  created_to?: string;
 };
 
 export const useLeads = (filters: LeadFilters) =>

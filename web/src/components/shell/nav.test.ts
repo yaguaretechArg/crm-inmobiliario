@@ -9,6 +9,6 @@ describe("navFor", () => {
   });
 
   it("el menú base es el mismo para todas las organizaciones", () => {
-    expect(navFor([]).core.map((n) => n.label)).toEqual(["Leads", "Clientes", "Catálogo"]);
+    expect(navFor([]).core.map((n) => n.label)).toEqual(["Leads", "Clientes", "Catálogo", "Panel"]);
   });
 });

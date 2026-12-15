@@ -8,13 +8,11 @@ export const CORE_NAV: NavItem[] = [
   { label: "Leads", icon: "leads", href: "/leads", match: /^\/leads/ },
   { label: "Clientes", icon: "users", href: "/clientes", match: /^\/clientes/ },
   { label: "Catálogo", icon: "building", href: "/catalogo", match: /^\/catalogo/ },
+  { label: "Panel", icon: "chart", href: "/panel", match: /^\/panel/ },
 ];
 
 /** Optional modules: shown only when the organization has them on (organization_modules). */
 export const MODULE_NAV: NavItem[] = [{ label: "Aguavista", icon: "map", href: "/aguavista", match: /^\/aguavista/, module: "aguavista" }];
-
-/** Coming soon, shown disabled. */
-export const LATER_NAV: Array<{ label: string; icon: IconName; when: string }> = [{ label: "Panel", icon: "chart", when: "Próximamente" }];
 
 export function navFor(modules: ModuleKey[]): { core: NavItem[]; modules: NavItem[] } {
   const on = new Set(modules);

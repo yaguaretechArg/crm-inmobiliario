@@ -21,10 +21,10 @@ export function StagePill({ stage }: { stage: Stage | undefined }) {
 }
 
 /** Open lead with no contact for STALE_DAYS or more. */
-export function isStale(lead: Lead, stage: Stage | undefined, now = Date.now()) {
+export function isStale(lead: Lead, stage: Stage | undefined, now = Date.now(), days = STALE_DAYS) {
   if (stage && stage.kind !== "open") return false;
   const d = daysSince(lead.last_interaction_at ?? lead.created_at, now);
-  return d !== null && d >= STALE_DAYS;
+  return d !== null && d >= days;
 }
 
 export function LeadCard({
@@ -197,7 +197,7 @@ export function filterAgents(agents: Agent[], leads: Lead[]): Agent[] {
 /** Reads/writes lead filters in the URL so a filtered view can be shared or reloaded. */
 export function filtersFromParams(p: URLSearchParams): LeadFilters {
   const f: LeadFilters = {};
-  for (const k of ["stage_id", "agent_id", "channel", "development_id", "unit_id", "q"] as const) {
+  for (const k of ["stage_id", "agent_id", "channel", "development_id", "unit_id", "q", "created_from", "created_to"] as const) {
     const v = p.get(k);
     if (v) (f as Record<string, string>)[k] = v;
   }
