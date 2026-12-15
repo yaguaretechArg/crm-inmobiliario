@@ -388,6 +388,10 @@ describe("filtro de leads por período", () => {
     expect(since).toContain(d.next_day);
     expect(since).not.toContain(d.first_second);
     expect(await ids({ created_from: "2001-03-01T03:00:00Z", created_to: "2001-03-01T03:00:00Z" })).toEqual([]);
+    // Far years are accepted, like the API (a year from 0 to 99 is not 1900 + year).
+    expect(await ids({ created_to: "0050-06-01T00:00:00Z" })).toEqual([]);
+    expect((await ids({ created_from: "0050-06-01T00:00:00Z" })).length).toBeGreaterThan(3);
+    expect(await ids({ created_from: "9999-12-31T23:59:59-03:00" })).toEqual([]);
   });
 
   it("sin zona o con otro formato es 422, como la API", async () => {

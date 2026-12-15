@@ -138,6 +138,10 @@ class TestPeriod:
         assert set(_ids(client, token, created_to="2001-03-03T00:00:00Z", channel="web")) == set(dated.values())
         # An empty period (from = to) has no leads; it is not an error.
         assert _ids(client, token, created_from="2001-03-01T03:00:00Z", created_to="2001-03-01T03:00:00Z") == []
+        # Far years are accepted, in the mock too (where a year from 0 to 99 must not become 1900 + year).
+        assert _ids(client, token, created_to="0050-06-01T00:00:00Z") == []
+        assert set(dated.values()) <= set(_ids(client, token, created_from="0050-06-01T00:00:00Z"))
+        assert _ids(client, token, created_from="9999-12-31T23:59:59-03:00") == []
 
     @pytest.mark.parametrize(
         "value",

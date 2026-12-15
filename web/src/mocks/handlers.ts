@@ -328,7 +328,9 @@ function badMoment(value: string | null, key: string, label: string) {
     m !== null &&
     (() => {
       const [y, mo, d, h, mi, s, oh, om] = m.slice(1).map((v) => (v === undefined ? 0 : Number(v)));
-      const day = new Date(Date.UTC(y, mo - 1, d));
+      // setUTCFullYear, not Date.UTC: Date.UTC reads a year from 0 to 99 as 1900 + year.
+      const day = new Date(0);
+      day.setUTCFullYear(y, mo - 1, d);
       return (
         day.getUTCFullYear() === y && day.getUTCMonth() === mo - 1 && day.getUTCDate() === d &&
         h < 24 && mi < 60 && s < 60 && oh < 24 && om < 60
