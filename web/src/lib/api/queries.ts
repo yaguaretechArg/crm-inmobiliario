@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
-import type { AguavistaLot, Channel, ClientInput, ClientPatch, Interaction, InteractionInput, LeadInput, LeadPatch, LeadProposalInput, ModuleKey, Problem, UnitKind, UnitStatus } from "./types";
+import type { AguavistaLot, Channel, ClientInput, ClientPatch, Interaction, InteractionInput, LeadInput, LeadPatch, LeadProposalInput, MePatch, ModuleKey, Problem, UnitKind, UnitStatus } from "./types";
 
 /** Data hooks over the typed client. Every call goes through the contract (openapi-v1.yaml). */
 
@@ -30,6 +30,18 @@ export const isCode = (e: unknown, code: string) => e instanceof ApiError && e.p
 
 export const useMe = (enabled = true) =>
   useQuery({ queryKey: ["me"], queryFn: () => unwrap(api.GET("/me")), enabled, retry: false, staleTime: 5 * 60_000 });
+
+/** The signed-in user edits their own name and photo; everything that shows them is refreshed. */
+export function useUpdateMe() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MePatch) => unwrap(api.PATCH("/me", { body })),
+    onSuccess: (me) => {
+      qc.setQueryData(["me"], me);
+      for (const key of ["agents", "leads", "lead", "interactions", "avatar"]) qc.invalidateQueries({ queryKey: [key] });
+    },
+  });
+}
 
 export const usePublicBranding = (slug: string | null) =>
   useQuery({

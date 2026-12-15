@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 
-import { Avatar, Input, Pill, Select, type Tone } from "@/components/ui";
+import { Input, Pill, Select, type Tone } from "@/components/ui";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { Icon } from "@/components/ui/icon";
 import type { LeadFilters } from "@/lib/api/queries";
 import type { Agent, Channel, Development, Lead, Stage } from "@/lib/api/types";
@@ -71,7 +72,7 @@ export function LeadCard({
     >
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 truncate font-medium">{lead.client.name}</p>
-        {lead.assigned_agent ? <Avatar name={lead.assigned_agent.name} size={22} /> : <Pill tone="warn">Sin asignar</Pill>}
+        {lead.assigned_agent ? <UserAvatar person={lead.assigned_agent} size={22} /> : <Pill tone="warn">Sin asignar</Pill>}
       </div>
       <p className="mt-0.5 truncate text-small text-muted">{lead.property?.label ?? "Sin inmueble"}</p>
       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-small text-muted">

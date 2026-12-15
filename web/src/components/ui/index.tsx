@@ -147,14 +147,18 @@ export function ErrorBox({ children }: { children: ReactNode }) {
 }
 
 // ───────── Avatar ─────────
-export function Avatar({ name, size = 28 }: { name: string; size?: number }) {
+export function Avatar({ name, size = 28, src }: { name: string; size?: number; src?: string | null }) {
   return (
     <span
       aria-hidden
-      className="inline-flex flex-none items-center justify-center rounded-full bg-brand-soft font-semibold text-brand-text"
+      className="relative inline-flex flex-none items-center justify-center overflow-hidden rounded-full bg-brand-soft font-semibold text-brand-text"
       style={{ width: size, height: size, fontSize: Math.round(size * 0.4) }}
     >
       {initials(name)}
+      {src && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" className="absolute inset-0 size-full object-cover" onError={(e) => (e.currentTarget.hidden = true)} />
+      )}
     </span>
   );
 }
