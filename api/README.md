@@ -267,7 +267,8 @@ cuando el asesor confirma.
   `aws secretsmanager put-secret-value --secret-id crm-inmobiliario/anthropic-api-key --secret-string …`
   (con `read -s`, como al crearla) y revocar la vieja. Los Lambdas que ya leyeron la vieja la usan
   hasta que se reinician: para tomarla ya, volver a desplegar la API.
-- **Tope:** 300 cargas por mes por inmobiliaria (`organizations.settings -> 'ai' -> 'monthly_cap'`),
+- **Tope:** 1000 cargas por mes por inmobiliaria por defecto; cada una puede tener el suyo en
+  `organizations.settings -> 'ai' -> 'monthly_cap'`,
   contadas por mes calendario en UTC. Se toma el cupo antes de llamar a Claude
   (`app.reserve_ai_call`, con un lock por inmobiliaria); una carga que falla no lo consume. Pasado el
   tope: 429 `ai_limit_reached`.
