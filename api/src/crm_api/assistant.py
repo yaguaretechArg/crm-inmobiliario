@@ -67,7 +67,7 @@ teléfonos, emails ni inmuebles.
 - client_phone: el teléfono del interesado tal como aparece en el texto.
 - client_email: su email, si aparece.
 - channel: por dónde llegó la consulta, solo si el texto lo nombra; si no, "". No lo deduzcas del \
-formato del texto (un chat con horas, un teléfono con +595) ni de por dónde respondió el asesor.
+formato del texto (un chat con horas, un teléfono con código de país) ni de por dónde respondió el asesor.
 - operation: "compra" o "alquiler", si se entiende del texto; si no, "".
 - property_id: un `id` exacto del catálogo de abajo. Si el texto nombra una unidad concreta, el de esa \
 unidad; si nombra un desarrollo pero no una unidad, el del desarrollo; si lo que describe coincide con \

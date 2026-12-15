@@ -33,7 +33,7 @@ from typing import Any
 import boto3
 import psycopg
 import yaml
-from grading import FIELDS, grade
+from grading import FIELDS, attach_usage, grade
 
 from crm_api.assistant import PRICES, ClaudeAssistant, context_for
 from crm_api.routes.ai import build_proposal
@@ -180,15 +180,7 @@ def main() -> None:
     finally:
         http("DELETE", f"{SUPABASE_URL}/auth/v1/admin/users/{user_id}", admin)
 
-    for row, u in zip(results, usage, strict=False):
-        row["usage"] = {
-            "status": u[0],
-            "input": u[1],
-            "output": u[2],
-            "cache_read": u[3],
-            "cache_write": u[4],
-            "cost_usd": float(u[5]),
-        }
+    attach_usage(results, usage)
     report(results, started_at)
 
 

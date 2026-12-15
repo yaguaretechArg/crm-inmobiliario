@@ -66,6 +66,30 @@ def observed(
     }
 
 
+# Answers of POST /ai/lead-proposals that leave a row in ai_usage: a proposal (`ok`) or a failure of
+# the model (`failed`). A 429 (cap reached), 404 (module off), 422 or 401 stop before taking a slot.
+LEAVES_USAGE = {200, 503}
+
+
+def attach_usage(results: list[dict[str, Any]], usage: list[tuple[Any, ...]]) -> None:
+    """Puts each ai_usage row (in creation order) on the result that left it; the cases run one by one."""
+    rows = iter(usage)
+    for row in results:
+        if row["status"] not in LEAVES_USAGE:
+            continue
+        u = next(rows, None)
+        if u is None:
+            return
+        row["usage"] = {
+            "status": u[0],
+            "input": u[1],
+            "output": u[2],
+            "cache_read": u[3],
+            "cache_write": u[4],
+            "cost_usd": float(u[5]),
+        }
+
+
 def grade(
     proposal: dict[str, Any],
     expected: dict[str, Any],

@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "evals" / "lead_proposals"))
-from grading import FIELDS, grade, grade_field  # the evals folder is not a package
+from grading import FIELDS, attach_usage, grade, grade_field  # the evals folder is not a package
 
 CASES = Path(__file__).parents[1] / "evals" / "lead_proposals" / "cases.yaml"
 
@@ -55,3 +55,18 @@ def test_every_case_is_complete() -> None:
     for case in cases:
         assert case["source"] in ("pegado", "dictado") and case["text"].strip(), case["id"]
         assert set(case["expected"]) == set(FIELDS), case["id"]
+
+
+class TestAttachUsage:
+    def test_a_case_that_left_no_row_does_not_shift_the_costs(self) -> None:
+        results = [{"status": 200}, {"status": 429}, {"status": 422}, {"status": 503}, {"status": 200}]
+        usage = [("ok", 10, 1, 0, 0, 0.1), ("failed", 0, 0, 0, 0, 0), ("ok", 30, 3, 0, 0, 0.3)]
+        attach_usage(results, usage)
+        assert [r.get("usage", {}).get("input") for r in results] == [10, None, None, 0, 30]
+        assert results[3]["usage"]["status"] == "failed"
+
+    def test_fewer_rows_than_cases_leaves_the_rest_without_usage(self) -> None:
+        results = [{"status": 200}, {"status": 200}]
+        attach_usage(results, [("ok", 10, 1, 0, 0, 0.1)])
+        assert "usage" in results[0]
+        assert "usage" not in results[1]
