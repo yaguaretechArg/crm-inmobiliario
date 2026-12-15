@@ -98,12 +98,34 @@ function NewLead() {
     }
   }
 
+  /** Throws the proposal away: nothing was saved, so it only clears the screen. */
+  function discardProposal() {
+    setAiText("");
+    setAiSource("pegado");
+    setAiMissing(null);
+    setAiError(null);
+    setAiTypeId("");
+    setPhone("");
+    setName("");
+    setEmail("");
+    setChannel("whatsapp");
+    setOperation("compra");
+    setDevId("");
+    setUnitId("");
+    setNote("");
+    setError(null);
+    setTried(false);
+  }
+
   if (!me.data) return <Spinner />;
   const isAdmin = me.data.user.role === "admin";
   const assigned = agentId ?? (isAdmin ? "" : me.data.user.id);
   const digits = phone.replace(/\D/g, "");
   const phoneError = tried && digits.length < 6 ? "Cargá un teléfono con característica" : aiMissing?.includes("client.phone") && digits.length < 6 ? "No estaba en la conversación: cargalo vos." : undefined;
   const nameError = tried && !existing && !name.trim() ? "¿Cómo se llama?" : aiMissing?.includes("client.name") && !existing && !name.trim() ? "No estaba en la conversación: cargalo vos." : undefined;
+  const channelMissing = aiMissing?.includes("lead.channel");
+  const operationMissing = aiMissing?.includes("lead.operation");
+  const propertyMissing = aiMissing?.includes("lead.property");
   const busy = createClient.isPending || createLead.isPending || logInteraction.isPending;
 
   async function submit(e: FormEvent) {
@@ -194,11 +216,16 @@ function NewLead() {
                 <Icon name="mic" size={14} />
                 {dictation.listening ? "Parar dictado" : "Dictar"}
               </Button>
+              {aiMissing && (
+                <Button type="button" variant="ghost" className="press" onClick={discardProposal}>
+                  Descartar
+                </Button>
+              )}
               {!dictation.supported && <span className="text-small text-faint">Este navegador no dicta; usá el micrófono del teclado.</span>}
             </div>
             {aiMissing && (
               <p className="anim-fade rounded-control border border-brand bg-brand-soft p-3 text-body" role="status">
-                {aiMissing.length ? `Revisá y completá: no encontramos ${missingText(aiMissing)}.` : "Armamos la carga. Revisala antes de guardar."} Nada se guarda hasta que toques «Crear».
+                {aiMissing.length ? `Revisá y completá: no encontramos ${missingText(aiMissing)}.` : "Armamos la carga. Revisala antes de guardar."} Nada se guarda hasta que toques «Crear»; «Descartar» borra la propuesta.
               </p>
             )}
           </div>
@@ -222,9 +249,14 @@ function NewLead() {
                   {existing.open_lead_count ? `, ${existing.open_lead_count} abierta${existing.open_lead_count === 1 ? "" : "s"}` : ""}
                 </p>
               </div>
-              <Link href={`/clientes/${existing.id}`} className="text-small text-brand-text hover:underline">
-                Ver ficha
-              </Link>
+              <div className="flex flex-col items-end gap-1">
+                <Link href={`/clientes/${existing.id}`} className="text-small text-brand-text hover:underline">
+                  Ver ficha
+                </Link>
+                <button type="button" className="text-small text-muted hover:underline" onClick={() => setPhone("")}>
+                  No es esta persona
+                </button>
+              </div>
             </div>
           ) : (
             <Field label="Nombre" error={nameError}>
@@ -247,6 +279,7 @@ function NewLead() {
             <div className="space-y-1">
               <p className="text-small font-medium text-muted">¿Por dónde llegó?</p>
               <Chips label="Canal" value={channel} options={CHANNELS} onChange={setChannel} />
+              {channelMissing && <p className="text-small text-negative">No estaba en la conversación: elegilo vos.</p>}
             </div>
             <div className="space-y-1">
               <p className="text-small font-medium text-muted">Operación</p>
@@ -259,11 +292,12 @@ function NewLead() {
                 ]}
                 onChange={setOperation}
               />
+              {operationMissing && <p className="text-small text-negative">No estaba en la conversación: elegila vos.</p>}
             </div>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Desarrollo" hint="Opcional: si todavía no sabe qué busca, dejalo vacío.">
+            <Field label="Desarrollo" error={propertyMissing && !devId ? "No estaba en la conversación: elegilo vos si lo sabés." : undefined} hint="Opcional: si todavía no sabe qué busca, dejalo vacío.">
               <Select
                 value={devId}
                 onChange={(e) => {
