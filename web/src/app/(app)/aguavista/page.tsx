@@ -211,6 +211,12 @@ function LotPanel({ lot, plan, reveal, onClose, onBackToPlan }: { lot: Aguavista
           </Select>
         </label>
         {error && <ErrorBox>{error}</ErrorBox>}
+        {lot.last_status_change && (
+          <p className="-mt-2 text-small text-faint">
+            Último cambio: {UNIT_STATUS_LABEL[lot.last_status_change.from_status].toLowerCase()} → {UNIT_STATUS_LABEL[lot.last_status_change.to_status].toLowerCase()}
+            {lot.last_status_change.by ? `, por ${lot.last_status_change.by.name}` : ""} · {ago(lot.last_status_change.at)}
+          </p>
+        )}
 
         <div>
           <p className="mb-1.5 text-small font-medium text-muted">Leads ({leads.data?.length ?? "…"})</p>
