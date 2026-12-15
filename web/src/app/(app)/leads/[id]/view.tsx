@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { InteractionComposer, InteractionTimeline } from "@/components/domain/interactions";
+import { LostReasonDialog } from "@/components/domain/lost-reason";
 import { StagePill, StageTrack, isStale } from "@/components/domain/leads";
 import { Card, CardHeader, EmptyState, ErrorBox, Facts, Field, PageHeader, Pill, Select, Spinner } from "@/components/ui";
 import { Icon } from "@/components/ui/icon";
@@ -31,6 +32,7 @@ export default function LeadPage() {
     if (draft) setPending(draft);
   }, [id]);
   const [error, setError] = useState<string | null>(null);
+  const [askLost, setAskLost] = useState<string | null>(null);
 
   if (lead.error)
     return isStatus(lead.error, 404) ? (
@@ -46,6 +48,13 @@ export default function LeadPage() {
   const isAdmin = me.data.user.role === "admin";
   const canEdit = isAdmin || l.assigned_agent?.id === me.data.user.id;
   const stage = stages.data.find((s) => s.id === l.stage_id);
+
+  // Moving to a "lost" stage first asks for the (optional) reason.
+  const pickStage = (stageId: string) => {
+    if (stageId === l.stage_id) return;
+    if (stages.data.find((s) => s.id === stageId)?.kind === "lost") setAskLost(stageId);
+    else save({ stage_id: stageId });
+  };
 
   const save = (patch: LeadPatch) => {
     setError(null);
@@ -72,13 +81,24 @@ export default function LeadPage() {
       />
 
       {error && <ErrorBox>{error}</ErrorBox>}
+      {askLost && (
+        <LostReasonDialog
+          clientName={l.client.name}
+          onCancel={() => setAskLost(null)}
+          onConfirm={(reason) => {
+            save(reason ? { stage_id: askLost, lost_reason: reason } : { stage_id: askLost });
+            setAskLost(null);
+          }}
+        />
+      )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-5">
           <Card className="anim-rise">
             <CardHeader title="Recorrido" subtitle={canEdit ? "Tocá una etapa para mover el lead." : undefined} />
             <div className="px-4 pb-4 pt-5">
-              <StageTrack stages={stages.data} currentId={l.stage_id} disabled={!canEdit || update.isPending} onPick={(id) => save({ stage_id: id })} />
+              <StageTrack stages={stages.data} currentId={l.stage_id} disabled={!canEdit || update.isPending} onPick={pickStage} />
+              {stage?.kind === "lost" && l.lost_reason && <p className="mt-3 text-small text-muted">Motivo: {l.lost_reason}</p>}
             </div>
           </Card>
 
@@ -123,7 +143,7 @@ export default function LeadPage() {
             <CardHeader title="Seguimiento" subtitle={canEdit ? undefined : "Solo lectura: este lead está asignado a otro asesor."} />
             <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
               <Field label="Etapa">
-                <Select value={l.stage_id} disabled={!canEdit || update.isPending} onChange={(e) => save({ stage_id: e.target.value })}>
+                <Select value={l.stage_id} disabled={!canEdit || update.isPending} onChange={(e) => pickStage(e.target.value)}>
                   {stages.data.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
