@@ -8,7 +8,7 @@ import { StagePill } from "@/components/domain/leads";
 import { UnitStatusPill } from "@/components/domain/units";
 import { ModuleGate } from "@/components/shell/module-gate";
 import { Button, Card, ErrorBox, Facts, Input, PageHeader, Pill, Select, Spinner } from "@/components/ui";
-import { errorText, useAguavistaLots, useAguavistaPlan, useLeads, useStages, useUpdateAguavistaLot } from "@/lib/api/queries";
+import { errorText, useAguavistaLots, useMe, useAguavistaPlan, useLeads, useStages, useUpdateAguavistaLot } from "@/lib/api/queries";
 import type { AguavistaLot, AguavistaPlan, UnitStatus } from "@/lib/api/types";
 import { ago, money, UNIT_STATUS_LABEL } from "@/lib/format";
 import { useCountUp } from "@/lib/motion";
@@ -143,6 +143,7 @@ function LotPanel({ lot, plan, reveal, onClose, onBackToPlan }: { lot: Aguavista
     if (reveal && !window.matchMedia("(min-width: 1280px)").matches) ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [reveal]);
   const update = useUpdateAguavistaLot();
+  const brand = useMe().data?.organization.branding;
   const leads = useLeads({ unit_id: lot.unit_id });
   const stages = useStages();
   const [error, setError] = useState<string | null>(null);
@@ -244,7 +245,7 @@ function LotPanel({ lot, plan, reveal, onClose, onBackToPlan }: { lot: Aguavista
           <Button variant="ghost" className="xl:hidden" onClick={onBackToPlan}>
             Volver al plano
           </Button>
-          <Button onClick={() => downloadLotImage({ imageUrl: plan.image_url, width: plan.image_width, height: plan.image_height, lot, title: `Aguavista · ${name}` })}>Descargar plano para WhatsApp</Button>
+          <Button onClick={() => downloadLotImage({ imageUrl: plan.image_url, width: plan.image_width, height: plan.image_height, lot, title: `Aguavista · ${name}`, logo: brand?.logo_url ? { url: brand.logo_url, onDark: false } : brand?.logo_on_dark_url ? { url: brand.logo_on_dark_url, onDark: true } : null })}>Descargar plano para WhatsApp</Button>
           <Link href={`/catalogo/unidad/${lot.unit_id}`} className="inline-flex h-[var(--control-height)] items-center text-[13.5px] text-brand-accent hover:underline">
             Ver unidad
           </Link>
