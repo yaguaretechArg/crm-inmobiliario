@@ -167,6 +167,22 @@ function NewLead() {
               className="min-h-32"
               maxLength={20000}
             />
+            {dictation.listening && (
+              <div className="anim-fade flex items-start gap-3 rounded-control border border-negative bg-surface p-3" role="status" aria-live="polite">
+                <span className="listen-dot mt-1 inline-block h-3 w-3 shrink-0 rounded-full bg-negative" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-2 text-body font-medium">
+                    Escuchando…
+                    <span className="flex h-4 items-center gap-0.5" aria-hidden>
+                      {[0, 1, 2, 3].map((i) => (
+                        <span key={i} className="listen-bar inline-block h-4 w-0.5 rounded-full bg-negative" style={{ "--i": i } as React.CSSProperties} />
+                      ))}
+                    </span>
+                  </p>
+                  <p className="break-words text-small text-faint">{dictation.interim || "Contá qué pasó; vamos pasando lo que decís a texto."}</p>
+                </div>
+              </div>
+            )}
             {dictation.error && <p className="text-small text-negative">{dictation.error}</p>}
             {aiError && <ErrorBox>{aiError}</ErrorBox>}
             <div className="flex flex-wrap items-center gap-2">
