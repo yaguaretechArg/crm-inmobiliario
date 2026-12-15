@@ -509,4 +509,13 @@ select t.ok((select count(*) from ai_usage) = 0, 'B does not read the assistant 
 select t.throws($$ select app.reserve_ai_call('claude-haiku-5-5') $$, 'P0002', 'B, without the module, cannot reserve a call');
 reset role;
 
+-- Without its own cap, an organization gets the default of 1000 loads a month.
+insert into organization_modules (org_id, module_key, enabled) values (current_setting('t.org_b')::uuid, 'ai_assistant', true);
+insert into ai_usage (org_id, model, status) select current_setting('t.org_b')::uuid, 'claude-haiku-5-5', 'ok' from generate_series(1, 999);
+select t.login('00000000-0000-0000-0000-0000000000b1');
+set role authenticated;
+select t.ok(app.reserve_ai_call('claude-haiku-5-5') is not null and app.reserve_ai_call('claude-haiku-5-5') is null,
+  'the default cap is 1000: with 999 used the next one passes and the one after is refused');
+reset role;
+
 \echo 'all RLS tests passed'

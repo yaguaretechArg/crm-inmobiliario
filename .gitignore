@@ -21,3 +21,6 @@ playwright-report/
 .claude/worktrees/
 .idea/
 
+
+# Reports of the lead assistant evals (api/evals/lead_proposals/run.py): one per run, not committed.
+api/evals/lead_proposals/results/

@@ -267,7 +267,8 @@ cuando el asesor confirma.
   `aws secretsmanager put-secret-value --secret-id crm-inmobiliario/anthropic-api-key --secret-string …`
   (con `read -s`, como al crearla) y revocar la vieja. Los Lambdas que ya leyeron la vieja la usan
   hasta que se reinician: para tomarla ya, volver a desplegar la API.
-- **Tope:** 300 cargas por mes por inmobiliaria (`organizations.settings -> 'ai' -> 'monthly_cap'`),
+- **Tope:** 1000 cargas por mes por inmobiliaria por defecto; cada una puede tener el suyo en
+  `organizations.settings -> 'ai' -> 'monthly_cap'`,
   contadas por mes calendario en UTC. Se toma el cupo antes de llamar a Claude
   (`app.reserve_ai_call`, con un lock por inmobiliaria); una carga que falla no lo consume. Pasado el
   tope: 429 `ai_limit_reached`.
@@ -278,4 +279,14 @@ cuando el asesor confirma.
 - **La propuesta no se cree a ciegas:** un inmueble que no es de la inmobiliaria, un teléfono cuyos
   últimos dígitos no están en el texto o un email que no aparece quedan en `null` y en `missing`.
 - **Tests:** nunca llaman a Claude (cuesta); usan un asistente falso.
+- **Medir el asistente:** `evals/lead_proposals/cases.yaml` tiene conversaciones inventadas con lo que
+  debería proponer cada una, y `evals/lead_proposals/run.py` las corrige campo por campo (acertó, faltó,
+  inventó o erró) con la demora y el costo. Solo contra la inmobiliaria «Pruebas» del entorno de pruebas:
+  - `AWS_PROFILE=yaguaretech uv run python evals/lead_proposals/run.py`: contra la API publicada, con un
+    usuario descartable que se borra al final (necesita la CLI de Supabase con sesión iniciada);
+  - `… run.py --local [--model claude-…]`: el prompt de este checkout sin desplegarlo; lee el catálogo
+    en solo lectura y no escribe nada.
+
+  Cada carga es una llamada real (unos USD 0,0004 con Haiku 5.5). Los reportes quedan en
+  `evals/lead_proposals/results/`, que no se commitea.
 
