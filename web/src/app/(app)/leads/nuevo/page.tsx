@@ -61,6 +61,9 @@ function NewLead() {
   const [aiTypeId, setAiTypeId] = useState("");
   const [aiMissing, setAiMissing] = useState<LeadProposal["missing"] | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+  // Fields the advisor picked by hand since the last proposal: a default is not a choice.
+  const [touched, setTouched] = useState<Set<"channel" | "operation">>(new Set());
+  const touch = (f: "channel" | "operation") => setTouched((t) => new Set(t).add(f));
   const dictation = useDictation((phrase) => {
     setAiSource("dictado");
     setAiText((t) => (t ? `${t} ${phrase}` : phrase));
@@ -92,6 +95,7 @@ function NewLead() {
       setNote(p.interaction.body ?? "");
       setAiTypeId(p.interaction.type_id);
       setAiMissing(p.missing);
+      setTouched(new Set());
       setTried(false);
     } catch (err) {
       setAiError(assistantErrorText(err instanceof ApiError ? err.problem.code : undefined, errorText(err)));
@@ -105,13 +109,15 @@ function NewLead() {
     setAiMissing(null);
     setAiError(null);
     setAiTypeId("");
-    setPhone("");
+    setTouched(new Set());
+    // Back to how the screen opened, which may have come from ?telefono=, ?desarrollo= or ?unidad=.
+    setPhone(params.get("telefono") ?? "");
     setName("");
     setEmail("");
     setChannel("whatsapp");
     setOperation("compra");
-    setDevId("");
-    setUnitId("");
+    setDevId(params.get("desarrollo") ?? "");
+    setUnitId(params.get("unidad") ?? "");
     setNote("");
     setError(null);
     setTried(false);
@@ -123,8 +129,8 @@ function NewLead() {
   const digits = phone.replace(/\D/g, "");
   const phoneError = tried && digits.length < 6 ? "Cargá un teléfono con característica" : aiMissing?.includes("client.phone") && digits.length < 6 ? "No estaba en la conversación: cargalo vos." : undefined;
   const nameError = tried && !existing && !name.trim() ? "¿Cómo se llama?" : aiMissing?.includes("client.name") && !existing && !name.trim() ? "No estaba en la conversación: cargalo vos." : undefined;
-  const channelMissing = aiMissing?.includes("lead.channel");
-  const operationMissing = aiMissing?.includes("lead.operation");
+  const channelMissing = aiMissing?.includes("lead.channel") && !touched.has("channel");
+  const operationMissing = aiMissing?.includes("lead.operation") && !touched.has("operation");
   const propertyMissing = aiMissing?.includes("lead.property");
   const busy = createClient.isPending || createLead.isPending || logInteraction.isPending;
 
@@ -278,7 +284,7 @@ function NewLead() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
             <div className="space-y-1">
               <p className="text-small font-medium text-muted">¿Por dónde llegó?</p>
-              <Chips label="Canal" value={channel} options={CHANNELS} onChange={setChannel} />
+              <Chips label="Canal" value={channel} options={CHANNELS} onChange={(v) => { setChannel(v); touch("channel"); }} />
               {channelMissing && <p className="text-small text-negative">No estaba en la conversación: elegilo vos.</p>}
             </div>
             <div className="space-y-1">
@@ -290,7 +296,10 @@ function NewLead() {
                   ["compra", "Compra"],
                   ["alquiler", "Alquiler"],
                 ]}
-                onChange={setOperation}
+                onChange={(v) => {
+                  setOperation(v);
+                  touch("operation");
+                }}
               />
               {operationMissing && <p className="text-small text-negative">No estaba en la conversación: elegila vos.</p>}
             </div>
