@@ -197,7 +197,7 @@ export function filterAgents(agents: Agent[], leads: Lead[]): Agent[] {
 /** Reads/writes lead filters in the URL so a filtered view can be shared or reloaded. */
 export function filtersFromParams(p: URLSearchParams): LeadFilters {
   const f: LeadFilters = {};
-  for (const k of ["stage_id", "agent_id", "channel", "development_id", "unit_id", "q", "created_from", "created_to"] as const) {
+  for (const k of ["stage_id", "agent_id", "channel", "development_id", "unit_id", "q"] as const) {
     const v = p.get(k);
     if (v) (f as Record<string, string>)[k] = v;
   }
