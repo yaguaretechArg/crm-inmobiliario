@@ -12,7 +12,7 @@ import type { Me } from "@/lib/api/types";
 import { DEMO_AUTH, signOut } from "@/lib/auth";
 import { cn } from "@/lib/format";
 
-import { LATER_NAV, navFor, type NavItem } from "./nav";
+import { navFor, type NavItem } from "./nav";
 
 const ROLE: Record<string, string> = { admin: "Admin", agent: "Asesor" };
 
@@ -117,17 +117,6 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
       </div>
 
       <NavGroups nav={nav} pathname={pathname} onNavigate={() => setOpen(false)} />
-
-      <div>
-        <p className="mb-1 px-2.5 text-[11.5px] font-medium uppercase tracking-wide text-[var(--nav-text)] opacity-80">Próximamente</p>
-        {LATER_NAV.map((n) => (
-          <div key={n.label} className="flex h-9 items-center gap-2.5 px-2.5 text-[13.5px] text-[var(--nav-text)] opacity-60" title={n.when}>
-            <Icon name={n.icon} />
-            {n.label}
-            <span className="ml-auto text-[11px]">{n.when}</span>
-          </div>
-        ))}
-      </div>
 
       <div className="mt-auto space-y-2">
         <p className="px-2.5 text-[10.5px] text-[var(--nav-text)] opacity-70">powered by Yaguaretech</p>

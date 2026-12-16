@@ -21,10 +21,10 @@ export function StagePill({ stage }: { stage: Stage | undefined }) {
 }
 
 /** Open lead with no contact for STALE_DAYS or more. */
-export function isStale(lead: Lead, stage: Stage | undefined, now = Date.now()) {
+export function isStale(lead: Lead, stage: Stage | undefined, now = Date.now(), days = STALE_DAYS) {
   if (stage && stage.kind !== "open") return false;
   const d = daysSince(lead.last_interaction_at ?? lead.created_at, now);
-  return d !== null && d >= STALE_DAYS;
+  return d !== null && d >= days;
 }
 
 export function LeadCard({
