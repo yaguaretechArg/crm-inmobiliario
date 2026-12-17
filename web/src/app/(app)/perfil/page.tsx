@@ -10,7 +10,6 @@ import { cropToFile, squareCrop } from "@/lib/crop";
 
 const ROLE: Record<string, string> = { admin: "Admin", agent: "Asesor" };
 const PREVIEW = 160;
-const MAX_PICKED_BYTES = 20 * 1024 * 1024; // what we are willing to open; the saved file is far smaller
 
 /** A chosen photo, shown in a square window the person can zoom and move before saving. */
 function Cropper({ src, image, zoom, x, y, onZoom, onX, onY }: { src: string; image: HTMLImageElement; zoom: number; x: number; y: number; onZoom: (v: number) => void; onX: (v: number) => void; onY: (v: number) => void }) {
@@ -46,6 +45,9 @@ function Cropper({ src, image, zoom, x, y, onZoom, onX, onY }: { src: string; im
   );
 }
 
+/** "5,0 MB" for a file over the limit, with one decimal; never below "2,1 MB", so it never reads as allowed. */
+const megabytes = (bytes: number) => `${Math.max(2.1, Math.round((bytes / (1024 * 1024)) * 10) / 10).toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
+
 export default function ProfilePage() {
   const me = useMe();
   const update = useUpdateMe();
@@ -73,9 +75,10 @@ export default function ProfilePage() {
     setError(null);
     setSaved(false);
     if (!file) return;
-    // Only the type and a sanity cap here: the 2 MB limit applies to the cropped file (see save).
-    if (!AVATAR_TYPES.includes(file.type)) return setError("La foto tiene que ser JPG, PNG o WebP.");
-    if (file.size > MAX_PICKED_BYTES) return setError("Esa foto es demasiado grande. Probá con otra.");
+    // The chosen file must already meet the limits (JPG, PNG or WebP, up to 2 MB): checking only the
+    // cropped WebP let any big photo through, because the crop always comes out small.
+    const problem = avatarProblem(file);
+    if (problem) return setError(AVATAR_TYPES.includes(file.type) ? `Esa foto pesa ${megabytes(file.size)} y el máximo es 2 MB. Elegí una más liviana.` : problem);
     const url = URL.createObjectURL(file);
     const image = new Image();
     image.onload = () => {
@@ -124,7 +127,7 @@ export default function ProfilePage() {
     <div className="grid max-w-[720px] gap-5">
       <PageHeader title="Mi perfil" subtitle="Tu nombre y tu foto se ven en el menú, en los leads que tenés asignados y en el historial." />
       <Card>
-        <CardHeader title="Foto" subtitle="JPG, PNG o WebP. La achicamos nosotros, no hace falta que la prepares." />
+        <CardHeader title="Foto" subtitle="JPG, PNG o WebP, de hasta 2 MB." />
         <div className="grid gap-4 p-4">
           {picked ? (
             <Cropper src={picked.url} image={picked.image} zoom={crop.zoom} x={crop.x} y={crop.y} onZoom={(zoom) => setCrop((c) => ({ ...c, zoom }))} onX={(x) => setCrop((c) => ({ ...c, x }))} onY={(y) => setCrop((c) => ({ ...c, y }))} />
