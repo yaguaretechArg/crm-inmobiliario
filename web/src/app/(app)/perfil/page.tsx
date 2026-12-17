@@ -16,6 +16,9 @@ const MAX_PICKED_BYTES = 20 * 1024 * 1024; // what we are willing to open; the s
 function Cropper({ src, image, zoom, x, y, onZoom, onX, onY }: { src: string; image: HTMLImageElement; zoom: number; x: number; y: number; onZoom: (v: number) => void; onX: (v: number) => void; onY: (v: number) => void }) {
   const c = squareCrop(image.naturalWidth, image.naturalHeight, zoom, x, y);
   const scale = PREVIEW / c.side;
+  // Without zoom the window already spans the photo's short side, so it can only move along the long one.
+  const canMoveX = image.naturalWidth - c.side >= 1;
+  const canMoveY = image.naturalHeight - c.side >= 1;
   return (
     <div className="flex flex-wrap items-start gap-5">
       <div className="relative flex-none overflow-hidden rounded-full border border-border bg-raised" style={{ width: PREVIEW, height: PREVIEW }} aria-label="Vista previa de la foto">
@@ -35,11 +38,13 @@ function Cropper({ src, image, zoom, x, y, onZoom, onX, onY }: { src: string; im
         </label>
         <label className="grid gap-1">
           Mover a los costados
-          <input type="range" min={-1} max={1} step={0.02} value={x} onChange={(e) => onX(Number(e.target.value))} className="accent-[var(--brand)]" />
+          <input type="range" min={-1} max={1} step={0.02} value={x} disabled={!canMoveX} onChange={(e) => onX(Number(e.target.value))} className="accent-[var(--brand)] disabled:opacity-40" />
+          {!canMoveX && <span className="text-small">Acercá la foto para poder moverla a los costados.</span>}
         </label>
         <label className="grid gap-1">
           Mover arriba y abajo
-          <input type="range" min={-1} max={1} step={0.02} value={y} onChange={(e) => onY(Number(e.target.value))} className="accent-[var(--brand)]" />
+          <input type="range" min={-1} max={1} step={0.02} value={y} disabled={!canMoveY} onChange={(e) => onY(Number(e.target.value))} className="accent-[var(--brand)] disabled:opacity-40" />
+          {!canMoveY && <span className="text-small">Acercá la foto para poder moverla arriba y abajo.</span>}
         </label>
       </div>
     </div>
