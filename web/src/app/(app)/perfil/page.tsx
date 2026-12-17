@@ -5,12 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import { Avatar, Button, Card, CardHeader, ErrorBox, Field, Input, PageHeader, Spinner } from "@/components/ui";
 import { errorText, useMe, useUpdateMe } from "@/lib/api/queries";
 import { useAvatarUrl } from "@/lib/avatar-urls";
-import { AVATAR_TYPES, avatarProblem, removeAvatar, uploadAvatar } from "@/lib/avatars";
+import { AVATAR_TYPES, MAX_AVATAR_BYTES, avatarProblem, removeAvatar, uploadAvatar } from "@/lib/avatars";
 import { cropToFile, squareCrop } from "@/lib/crop";
 
 const ROLE: Record<string, string> = { admin: "Admin", agent: "Asesor" };
 const PREVIEW = 160;
 const MAX_PICKED_BYTES = 20 * 1024 * 1024; // what we are willing to open; the saved file is far smaller
+const megabytes = (bytes: number) => (bytes / (1024 * 1024)).toLocaleString("es-AR", { maximumFractionDigits: 1 });
 
 /** A chosen photo, shown in a square window the person can zoom and move before saving. */
 function Cropper({ src, image, zoom, x, y, onZoom, onX, onY }: { src: string; image: HTMLImageElement; zoom: number; x: number; y: number; onZoom: (v: number) => void; onX: (v: number) => void; onY: (v: number) => void }) {
@@ -58,7 +59,7 @@ export default function ProfilePage() {
   const input = useRef<HTMLInputElement>(null);
 
   const [name, setName] = useState<string | null>(null); // null = untouched, shows the saved name
-  const [picked, setPicked] = useState<{ url: string; image: HTMLImageElement } | null>(null);
+  const [picked, setPicked] = useState<{ url: string; image: HTMLImageElement; bytes: number } | null>(null);
   const [crop, setCrop] = useState({ zoom: 1, x: 0, y: 0 });
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,11 +81,11 @@ export default function ProfilePage() {
     if (!file) return;
     // Only the type and a sanity cap here: the 2 MB limit applies to the cropped file (see save).
     if (!AVATAR_TYPES.includes(file.type)) return setError("La foto tiene que ser JPG, PNG o WebP.");
-    if (file.size > MAX_PICKED_BYTES) return setError("Esa foto es demasiado grande. Probá con otra.");
+    if (file.size > MAX_PICKED_BYTES) return setError(`Esa foto pesa ${megabytes(file.size)} MB y podemos abrir hasta 20 MB. Probá con otra.`);
     const url = URL.createObjectURL(file);
     const image = new Image();
     image.onload = () => {
-      setPicked({ url, image });
+      setPicked({ url, image, bytes: file.size });
       setCrop({ zoom: 1, x: 0, y: 0 });
       setRemoving(false);
     };
@@ -129,7 +130,7 @@ export default function ProfilePage() {
     <div className="grid max-w-[720px] gap-5">
       <PageHeader title="Mi perfil" subtitle="Tu nombre y tu foto se ven en el menú, en los leads que tenés asignados y en el historial." />
       <Card>
-        <CardHeader title="Foto" subtitle="JPG, PNG o WebP. La achicamos nosotros, no hace falta que la prepares." />
+        <CardHeader title="Foto" subtitle="JPG, PNG o WebP. Se guarda recortada y achicada a menos de 2 MB, así que no hace falta que la prepares." />
         <div className="grid gap-4 p-4">
           {picked ? (
             <Cropper src={picked.url} image={picked.image} zoom={crop.zoom} x={crop.x} y={crop.y} onZoom={(zoom) => setCrop((c) => ({ ...c, zoom }))} onX={(x) => setCrop((c) => ({ ...c, x }))} onY={(y) => setCrop((c) => ({ ...c, y }))} />
@@ -151,6 +152,11 @@ export default function ProfilePage() {
               </Button>
             ) : null}
           </div>
+          {picked && picked.bytes > MAX_AVATAR_BYTES && (
+            <p role="status" className="text-body text-muted">
+              Esta foto pesa {megabytes(picked.bytes)} MB. Al guardarla la achicamos a menos de 2 MB.
+            </p>
+          )}
           {removing && <p className="text-body text-muted">Al guardar, vuelven tus iniciales.</p>}
         </div>
       </Card>
