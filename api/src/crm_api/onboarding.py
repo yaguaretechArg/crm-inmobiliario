@@ -88,7 +88,7 @@ class Spec:
     admin_email: str
     admin_name: str
     accent: str | None = None
-    nav_style: str = "light"
+    nav_style: str | None = None  # None: not given (light when creating, kept when completing)
     country: str | None = None
     modules: tuple[str, ...] = ()
     ai_cap: int | None = None
@@ -149,7 +149,7 @@ def validate(spec: Spec) -> tuple[Spec, dict[str, Logo]]:
             problems.append(f"{label}: en hexadecimal, como #FFD500")
     if spec.accent is not None and not COLOR.match(spec.accent.strip()):
         problems.append("color de acento: en hexadecimal, como #333333")
-    if spec.nav_style not in ("light", "dark"):
+    if spec.nav_style is not None and spec.nav_style not in ("light", "dark"):
         problems.append("menú: light o dark")
     if spec.country is not None and not COUNTRY.match(spec.country.strip()):
         problems.append("país: el prefijo sin +, como 595")
@@ -190,13 +190,16 @@ def validate(spec: Spec) -> tuple[Spec, dict[str, Logo]]:
     return clean, logos
 
 
-def branding_of(spec: Spec) -> dict[str, Any]:
+def branding_of(spec: Spec, *, creating: bool) -> dict[str, Any]:
+    """The brand this run sets. An option left out keeps what the agency has when completing: whoever
+    runs it again to finish or to resend the invitation does not retype every option."""
     out: dict[str, Any] = {
         "display_name": spec.display_name,
         "primary": spec.primary,
         "primary_ink": spec.primary_ink,
-        "nav_style": spec.nav_style,
     }
+    if spec.nav_style is not None or creating:
+        out["nav_style"] = spec.nav_style or "light"
     if spec.accent:
         out["accent"] = spec.accent
     return out
@@ -278,7 +281,7 @@ def onboard(
             if org is None:
                 org_id = conn.execute(
                     "select app.create_organization(%s, %s, %s, %s) as id",
-                    (spec.slug, spec.name, Jsonb(branding_of(spec)), spec.country),
+                    (spec.slug, spec.name, Jsonb(branding_of(spec, creating=True)), spec.country),
                 ).fetchone()["id"]  # type: ignore[index]
             else:
                 org_id = org["id"]
@@ -289,7 +292,7 @@ def onboard(
                         phone_country = coalesce(phone_country, %s)
                     where id = %s
                     """,
-                    (Jsonb(branding_of(spec)), spec.country, org_id),
+                    (Jsonb(branding_of(spec, creating=False)), spec.country, org_id),
                 )
             if spec.ai_cap:
                 conn.execute(
@@ -445,7 +448,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--primary", required=True, help="color principal, #RRGGBB")
     parser.add_argument("--primary-ink", required=True, help="color del texto sobre el principal, #RRGGBB")
     parser.add_argument("--accent", help="color de acento, #RRGGBB")
-    parser.add_argument("--nav", choices=("light", "dark"), default="light", help="menú claro u oscuro")
+    parser.add_argument("--nav", choices=("light", "dark"), help="menú claro u oscuro (al crear, claro si no se pasa)")
     parser.add_argument("--country", help="prefijo del país sin +, como 595 (los teléfonos se comparan con él)")
     parser.add_argument("--logo", type=Path, help="logo para fondo claro (PNG, JPG o WebP)")
     parser.add_argument("--logo-on-dark", type=Path, help="logo para fondo oscuro (PNG, JPG o WebP)")

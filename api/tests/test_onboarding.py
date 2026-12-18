@@ -248,6 +248,33 @@ class TestOnboard:
         assert (org["modules"]["aguavista"], org["modules"]["ai_assistant"]) == (True, True)
         assert len(org["members"]) == 1 and org["stages"] == 7
 
+    def test_an_option_left_out_on_a_later_run_keeps_what_the_agency_has(self, schema: str, tmp_path: Path) -> None:
+        logo = tmp_path / "logo-blanco.png"
+        logo.write_bytes(PNG)
+        first = _spec(nav_style="dark", accent="#333333", logo_on_dark=logo, ai_cap=500)
+        _run(schema, first)
+        # Typed again to resend the invitation, without --nav, --accent, the logo or the cap.
+        _run(
+            schema,
+            Spec(**{**first.__dict__, "nav_style": None, "accent": None, "logo_on_dark": None, "ai_cap": None}),
+            reinvite=True,
+        )
+        org = _org(schema, first.slug)
+        assert org is not None
+        branding = org["settings"]["branding"]
+        assert (branding["nav_style"], branding["accent"], org["settings"]["ai"]) == (
+            "dark",
+            "#333333",
+            {"monthly_cap": 500},
+        )
+        assert branding["logo_on_dark_url"].split("?")[0].endswith("/branding/logo-dark.png")
+
+    def test_a_new_agency_without_the_menu_option_gets_the_light_one(self, schema: str) -> None:
+        spec = _spec()
+        _run(schema, spec)
+        org = _org(schema, spec.slug)
+        assert org is not None and org["settings"]["branding"]["nav_style"] == "light"
+
     def test_reinvite_sends_again_only_to_an_admin_who_did_not_accept(self, schema: str) -> None:
         spec = _spec()
         _run(schema, spec)
