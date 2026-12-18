@@ -101,7 +101,7 @@ def delta(schema: str, crm: dict[str, str]) -> str:
         conn.execute("select app.add_member(%s, %s, 'admin', 'Admin Delta', 'admin@d.test')", (org, D_ADMIN))
         conn.execute("select app.add_member(%s, %s, 'agent', 'Agente Delta', 'agent@d.test')", (org, D_AGENT))
         conn.execute(
-            "insert into organization_modules (org_id, module_key, enabled) values (%s, 'ai_assistant', true)", (org,)
+            "update organization_modules set enabled = true where org_id = %s and module_key = 'ai_assistant'", (org,)
         )
         conn.execute(
             "insert into developments (id, org_id, name, city) values (%s, %s, 'Barrio Delta', 'Itá')", (DEV, org)

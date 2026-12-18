@@ -470,7 +470,7 @@ select t.login('00000000-0000-0000-0000-0000000000a2');
 set role authenticated;
 select t.throws($$ select app.reserve_ai_call('claude-haiku-5-5') $$, 'P0002', 'the assistant is not found while its module is off');
 reset role;
-insert into organization_modules (org_id, module_key, enabled) values (current_setting('t.org_a')::uuid, 'ai_assistant', true);
+update organization_modules set enabled = true where org_id = current_setting('t.org_a')::uuid and module_key = 'ai_assistant';
 update organizations set settings = settings || '{"ai": {"monthly_cap": 2}}' where id = current_setting('t.org_a')::uuid;
 
 select t.login('00000000-0000-0000-0000-0000000000a2');
@@ -510,7 +510,7 @@ select t.throws($$ select app.reserve_ai_call('claude-haiku-5-5') $$, 'P0002', '
 reset role;
 
 -- Without its own cap, an organization gets the default of 1000 loads a month.
-insert into organization_modules (org_id, module_key, enabled) values (current_setting('t.org_b')::uuid, 'ai_assistant', true);
+update organization_modules set enabled = true where org_id = current_setting('t.org_b')::uuid and module_key = 'ai_assistant';
 insert into ai_usage (org_id, model, status) select current_setting('t.org_b')::uuid, 'claude-haiku-5-5', 'ok' from generate_series(1, 999);
 select t.login('00000000-0000-0000-0000-0000000000b1');
 set role authenticated;
