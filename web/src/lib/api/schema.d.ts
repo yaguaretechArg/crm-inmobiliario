@@ -253,6 +253,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/imports/leads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Importa leads desde las filas de una planilla. Solo admin.
+         * @description El front lee el archivo (CSV o Excel con las columnas de la planilla de importación) y manda sus
+         *     filas, hasta 1000 por pedido. Cada fila es un lead; dos filas con el mismo teléfono son el mismo
+         *     cliente.
+         *
+         *     - **Con `dry_run: true` no guarda nada:** devuelve, fila por fila, qué pasaría. Las filas se
+         *       evalúan en orden, así que la segunda fila de un teléfono repetido ya ve al cliente de la primera.
+         *     - **Con `dry_run: false` importa:** cada fila por su cuenta; un error deshace solo esa fila.
+         *     - **Cliente por teléfono:** si el teléfono ya es de un cliente de la organización, se le suma la
+         *       consulta sin cambiar su nombre ni su email (se avisa en `messages` si el nombre es otro).
+         *     - **Consulta repetida:** si ese cliente ya tiene una consulta con el mismo inmueble (la unidad, o el
+         *       desarrollo si no hay unidad) y la misma operación, la fila se saltea (`skipped`); volver a importar
+         *       la misma planilla no duplica nada.
+         *     - **Lo que resuelve por nombre:** la etapa por su nombre (vacía, la primera), el asesor por el email
+         *       de un miembro activo, la unidad por su código y el desarrollo por su nombre, sin distinguir
+         *       mayúsculas. Si hay unidad y desarrollo, la unidad tiene que ser de ese desarrollo.
+         *     - **Fechas:** `dd/mm/aaaa`, o el número de día de una celda de fecha de Excel. Se cuentan en la zona
+         *       del país de la organización (mediodía de ese día); no pueden ser futuras, y la de la nota no puede
+         *       ser anterior a la de la consulta. Sin fecha de consulta, la de la importación.
+         *     - Los leads quedan con `created_via = import` y como creados por quien importa. La nota va al
+         *       historial como una interacción de tipo nota.
+         *
+         *     Un problema de formato o de algo que no existe va en la fila (`status = error` con sus `messages`), no
+         *     como un 422: el 422 es solo para un cuerpo mal armado (sin `dry_run`, más de 1000 filas, una columna
+         *     desconocida).
+         *
+         */
+        post: operations["importLeads"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/developments": {
         parameters: {
             query?: never;
@@ -743,6 +787,56 @@ export interface components {
                 id: string;
                 name: string;
             } | null;
+        };
+        /** @description Una celda como la leyó el front. Texto, o un número donde Excel guarda uno (un teléfono sin espacios, una fecha); vacía, null. */
+        ImportCell: string | number | boolean | null;
+        ImportLeadRow: {
+            /** @description Número de fila en la planilla, para el resultado (sin esto, la posición en el pedido) */
+            row?: number;
+            name?: components["schemas"]["ImportCell"];
+            phone?: components["schemas"]["ImportCell"];
+            email?: components["schemas"]["ImportCell"];
+            client_notes?: components["schemas"]["ImportCell"];
+            operation?: components["schemas"]["ImportCell"];
+            channel?: components["schemas"]["ImportCell"];
+            stage?: components["schemas"]["ImportCell"];
+            lost_reason?: components["schemas"]["ImportCell"];
+            agent_email?: components["schemas"]["ImportCell"];
+            unit_code?: components["schemas"]["ImportCell"];
+            development?: components["schemas"]["ImportCell"];
+            created_on?: components["schemas"]["ImportCell"];
+            note?: components["schemas"]["ImportCell"];
+            note_on?: components["schemas"]["ImportCell"];
+        };
+        ImportLeadsInput: {
+            /** @description true = no guarda nada y dice qué pasaría */
+            dry_run: boolean;
+            rows: components["schemas"]["ImportLeadRow"][];
+        };
+        ImportRowResult: {
+            row: number;
+            /**
+             * @description created = cliente y lead nuevos; client_existed = lead nuevo de un cliente que ya estaba; skipped = esa consulta ya existía; error = no se importó (ver messages)
+             * @enum {string}
+             */
+            status: "created" | "client_existed" | "skipped" | "error";
+            /** @description Avisos o errores en español */
+            messages: string[];
+            /** @description null en dry_run o con error */
+            client_id: string | null;
+            /** @description null en dry_run, con error o salteada */
+            lead_id: string | null;
+        };
+        ImportLeadsResult: {
+            dry_run: boolean;
+            summary: {
+                total: number;
+                created: number;
+                client_existed: number;
+                skipped: number;
+                errors: number;
+            };
+            rows: components["schemas"]["ImportRowResult"][];
         };
     };
     responses: {
@@ -1283,6 +1377,32 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    importLeads: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportLeadsInput"];
+            };
+        };
+        responses: {
+            /** @description Resultado por fila */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportLeadsResult"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Invalid"];
         };
     };
     listDevelopments: {

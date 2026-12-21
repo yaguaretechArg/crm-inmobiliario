@@ -1,7 +1,7 @@
 # API (FastAPI en AWS Lambda)
 
 Servicio en Python (FastAPI) sobre el contrato `../docs/api/openapi-v1.yaml`. Sirve la base
-(JWT de Supabase, contexto de organización, transacción por pedido, errores) y las 25 operaciones
+(JWT de Supabase, contexto de organización, transacción por pedido, errores) y las 26 operaciones
 del contrato:
 
 | Operación | Ruta |
@@ -20,6 +20,7 @@ del contrato:
 | `listClientInteractions` | `GET /api/v1/clients/{client_id}/interactions` (todos sus leads, con `lead_label`) |
 | `listAguavistaLots`, `updateAguavistaLot`, `getAguavistaPlan` | `GET /api/v1/modules/aguavista/lots`, `PATCH …/lots/{unit_id}`, `GET …/plan` (módulo `aguavista`: 404 si está apagado) |
 | `createLeadProposal` | `POST /api/v1/ai/lead-proposals` (módulo `ai_assistant`: 404 si está apagado; ver Asistente de carga) |
+| `importLeads` | `POST /api/v1/imports/leads` (solo admin; ver Importación de leads) |
 | (deploy) | `GET /health`, fuera del contrato |
 
 Con `NEXT_PUBLIC_API_URL` el front usa esta API en vez de los mocks (ver Para conectar el front).
@@ -290,3 +291,29 @@ cuando el asesor confirma.
   Cada carga es una llamada real (unos USD 0,0004 con Haiku 5.5). Los reportes quedan en
   `evals/lead_proposals/results/`, que no se commitea.
 
+
+## Importación de leads
+
+`POST /api/v1/imports/leads` (solo admin) importa leads desde las filas de la planilla de importación:
+el front lee el archivo (CSV o Excel) y manda hasta 1000 filas por pedido; cada fila es un lead.
+
+- **Dos pasadas:** con `dry_run: true` no guarda nada y devuelve, fila por fila, qué pasaría
+  (`created`, `client_existed`, `skipped` o `error`, con sus mensajes en español); con `dry_run: false`
+  importa. Volver a importar la misma planilla saltea lo que ya entró.
+- **Dónde se valida:** el formato de cada valor (largos, operación, canal, fechas `dd/mm/aaaa` o una
+  celda de fecha de Excel, teléfono con 6 dígitos o más) en `crm_api/lead_import.py`; lo que vive en
+  la base (etapa por nombre, asesor por email de un miembro activo, unidad por código, desarrollo por
+  nombre, cliente por teléfono) en la función `app.import_leads` (migración `20261221000100`). Una fila
+  con problemas se informa con todos ellos y no se escribe.
+- **Cliente por teléfono:** mismo teléfono = mismo cliente, también uno que ya existía, sin cambiarle el
+  nombre ni el email. Una consulta con el mismo cliente, inmueble y operación se saltea.
+- **Fechas:** se cuentan en la zona del país de la organización (mediodía de ese día) y no pueden ser
+  futuras; los leads quedan con esa fecha de creación. Por eso `app.import_leads` es `SECURITY DEFINER`:
+  para los pedidos de usuarios, los triggers fijan `created_at = now()`. Corre como dueño, así que cada
+  búsqueda y cada escritura se acota a la organización de quien importa, y solo un admin la puede llamar.
+- **Una importación por vez por inmobiliaria:** `app.import_leads` toma un lock de la organización
+  antes de leer, porque cada fila mira si el cliente y la consulta ya existen; dos pedidos a la vez (un
+  doble clic en confirmar) quedan en fila y el segundo saltea lo que importó el primero. Si espera más
+  de 3 s, responde 503 y reintentar saltea lo ya importado.
+- **Una fila, una subtransacción:** un error deshace solo esa fila. 1000 filas entran en el límite de
+  4 s por sentencia de cada transacción (`tests/test_import_leads.py` lo mide).

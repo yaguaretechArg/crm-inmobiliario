@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ClientSummary, Lead, LeadProposal, Me, Stage } from "@/lib/api/types";
+import type { ClientSummary, ImportLeadsResult, Lead, LeadProposal, Me, Stage } from "@/lib/api/types";
 import { db } from "@/mocks/db";
 import { call, callWithToken, fakeJwt } from "@/test/server";
 
@@ -625,5 +625,76 @@ describe("módulo ai_assistant", () => {
     expect((await post(SOLARI_AGENT, "   ")).status).toBe(422);
     expect((await post(SOLARI_AGENT, "a".repeat(20001))).status).toBe(422);
     expect((await post(SOLARI_AGENT, "hola", "audio")).status).toBe(422);
+  });
+});
+
+describe("importación de leads", () => {
+  const post = (actor: string, body: unknown) => call<ImportLeadsResult & { title?: string; code?: string }>(actor, "POST", "/imports/leads", body);
+  let n = 0;
+  const phone = () => `0976 ${String(++n).padStart(6, "0")}`;
+  const row = (extra: Record<string, unknown> = {}) => ({ name: "Cliente Importado", phone: phone(), operation: "compra", channel: "whatsapp", ...extra });
+  const solariUnit = () => db().units.find((u) => u.org_id === "org-solari" && u.development_id)!;
+  const solariClient = () => db().clients.find((c) => c.org_id === "org-solari")!;
+
+  it("la prueba dice qué pasaría fila por fila y no guarda nada, igual que la API", async () => {
+    const before = { clients: db().clients.length, leads: db().leads.length };
+    const repeated = phone();
+    const existing = solariClient();
+    const r = await post(SOLARI_ADMIN, {
+      dry_run: true,
+      rows: [
+        row({ phone: repeated, unit_code: solariUnit().code }),
+        row({ phone: repeated, operation: "alquiler" }),
+        row({ phone: existing.phone, name: "Otro Nombre", operation: "alquiler", unit_code: solariUnit().code }),
+        row({ stage: "Inexistente" }),
+        row({ name: "", row: 9 }),
+      ],
+    });
+    expect(r.status).toBe(200);
+    expect(r.data.rows.map((x) => x.status)).toEqual(["created", "client_existed", "client_existed", "error", "error"]);
+    expect(r.data.rows[2].messages).toEqual([`El cliente ya existía como «${existing.name}»: se mantiene ese nombre`]);
+    expect(r.data.rows[3].messages).toEqual(["Etapa «Inexistente»: no existe en esta inmobiliaria"]);
+    expect(r.data.rows[4]).toMatchObject({ row: 9, messages: ["Nombre: falta"] });
+    expect(r.data.summary).toEqual({ total: 5, created: 1, client_existed: 2, skipped: 0, errors: 2 });
+    expect(r.data.rows.every((x) => x.client_id === null && x.lead_id === null)).toBe(true);
+    expect({ clients: db().clients.length, leads: db().leads.length }).toEqual(before);
+  });
+
+  it("importa con la fecha de consulta, la etapa, el asesor y la nota, y volver a importar saltea", async () => {
+    const p = phone();
+    const unit = solariUnit();
+    const rows = [row({ phone: p, stage: "perdido", lost_reason: "Eligió otro", agent_email: "CARLOS@solari.demo", unit_code: unit.code.toLowerCase(), created_on: "15/11/2026", note: "Pidió plano", note_on: 46346 })];
+    const r = await post(SOLARI_ADMIN, { dry_run: false, rows });
+    expect(r.data.rows[0].status).toBe("created");
+    const lead = db().leads.find((l) => l.id === r.data.rows[0].lead_id)!;
+    expect(lead).toMatchObject({ created_via: "import", created_at: "2026-11-15T15:00:00.000Z", assigned_agent_id: "usr-solari-a1", unit_id: unit.id, development_id: null, lost_reason: "Eligió otro" });
+    expect(lead.last_interaction_at).toBe("2026-11-20T15:00:00.000Z"); // Excel's day 46346
+    expect((await post(SOLARI_ADMIN, { dry_run: false, rows })).data.rows[0]).toMatchObject({ status: "skipped", messages: ["Ya existe esta consulta para este cliente"] });
+  });
+
+  it("cada fila se valida como en la API", async () => {
+    const future = new Date(Date.now() + 3 * 86400000);
+    const fut = `${future.getUTCDate()}/${future.getUTCMonth() + 1}/${future.getUTCFullYear()}`;
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ phone: "0981" }, "Teléfono: con característica, al menos 6 dígitos"],
+      [{ operation: "venta" }, "Operación: compra, alquiler"],
+      [{ created_on: "31/02/2026" }, "Fecha de consulta: esa fecha no existe"],
+      [{ created_on: "2026-11-15" }, "Fecha de consulta: dd/mm/aaaa"],
+      [{ name: "\u{1F600}".repeat(201) }, "Nombre: hasta 200 caracteres"],
+      [{ unit_code: "#NO-EXISTE" }, "Unidad #NO-EXISTE: no está en el catálogo"],
+      [{ lost_reason: "Caro" }, "El motivo de pérdida va solo con una etapa de pérdida"],
+      [{ agent_email: "admin@rioclaro.demo" }, "Asesor admin@rioclaro.demo: no es un miembro activo de la inmobiliaria"],
+      [{ created_on: fut }, "Fecha de consulta: no puede ser futura"],
+      [{ created_on: "10/01/2026", note: "n", note_on: "01/01/2026" }, "Fecha de la última nota: no puede ser anterior a la de la consulta"],
+    ];
+    const r = await post(SOLARI_ADMIN, { dry_run: true, rows: cases.map(([c]) => row(c)) });
+    expect(r.data.rows.map((x) => x.messages)).toEqual(cases.map(([, m]) => [m]));
+  });
+
+  it("solo el admin importa y un cuerpo mal armado es 422", async () => {
+    expect((await post(SOLARI_AGENT, { dry_run: true, rows: [row()] })).status).toBe(403);
+    for (const body of [{ dry_run: true, rows: [] }, { rows: [row()] }, { dry_run: true, rows: [{ ...row(), columna: "x" }] }, { dry_run: true, rows: [{ name: ["x"] }] }]) {
+      expect((await post(SOLARI_ADMIN, body)).status).toBe(422);
+    }
   });
 });

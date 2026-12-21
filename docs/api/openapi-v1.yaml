@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM inmobiliario — API v1
-  version: 0.4.1
+  version: 0.5.0
   description: |
     Contrato entre el front (Next.js) y la API (FastAPI en Lambda).
 
@@ -38,6 +38,7 @@ tags:
   - name: interacciones
   - name: catálogo
   - name: ia
+  - name: importación
 
 paths:
   /public/organizations/{slug}/branding:
@@ -299,6 +300,45 @@ paths:
         "422": { $ref: "#/components/responses/Invalid" }
         "429": { description: "La organización llegó a su tope de uso del asistente (`code = ai_limit_reached`)", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
         "503": { description: "El proveedor de IA no respondió (`code = ai_unavailable`)", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+
+  /imports/leads:
+    post:
+      tags: [importación]
+      operationId: importLeads
+      summary: Importa leads desde las filas de una planilla. Solo admin.
+      description: |
+        El front lee el archivo (CSV o Excel con las columnas de la planilla de importación) y manda sus
+        filas, hasta 1000 por pedido. Cada fila es un lead; dos filas con el mismo teléfono son el mismo
+        cliente.
+
+        - **Con `dry_run: true` no guarda nada:** devuelve, fila por fila, qué pasaría. Las filas se
+          evalúan en orden, así que la segunda fila de un teléfono repetido ya ve al cliente de la primera.
+        - **Con `dry_run: false` importa:** cada fila por su cuenta; un error deshace solo esa fila.
+        - **Cliente por teléfono:** si el teléfono ya es de un cliente de la organización, se le suma la
+          consulta sin cambiar su nombre ni su email (se avisa en `messages` si el nombre es otro).
+        - **Consulta repetida:** si ese cliente ya tiene una consulta con el mismo inmueble (la unidad, o el
+          desarrollo si no hay unidad) y la misma operación, la fila se saltea (`skipped`); volver a importar
+          la misma planilla no duplica nada.
+        - **Lo que resuelve por nombre:** la etapa por su nombre (vacía, la primera), el asesor por el email
+          de un miembro activo, la unidad por su código y el desarrollo por su nombre, sin distinguir
+          mayúsculas. Si hay unidad y desarrollo, la unidad tiene que ser de ese desarrollo.
+        - **Fechas:** `dd/mm/aaaa`, o el número de día de una celda de fecha de Excel. Se cuentan en la zona
+          del país de la organización (mediodía de ese día); no pueden ser futuras, y la de la nota no puede
+          ser anterior a la de la consulta. Sin fecha de consulta, la de la importación.
+        - Los leads quedan con `created_via = import` y como creados por quien importa. La nota va al
+          historial como una interacción de tipo nota.
+
+        Un problema de formato o de algo que no existe va en la fila (`status = error` con sus `messages`), no
+        como un 422: el 422 es solo para un cuerpo mal armado (sin `dry_run`, más de 1000 filas, una columna
+        desconocida).
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ImportLeadsInput" } } }
+      responses:
+        "200": { description: Resultado por fila, content: { application/json: { schema: { $ref: "#/components/schemas/ImportLeadsResult" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Invalid" }
 
   /developments:
     get:
@@ -799,3 +839,64 @@ components:
                 id: { type: string }
                 name: { type: string }
             - { type: "null" }
+
+    ImportCell:
+      description: Una celda como la leyó el front. Texto, o un número donde Excel guarda uno (un teléfono sin espacios, una fecha); vacía, null.
+      oneOf: [{ type: string }, { type: number }, { type: boolean }, { type: "null" }]
+
+    ImportLeadRow:
+      type: object
+      additionalProperties: false
+      properties:
+        row: { type: integer, minimum: 1, maximum: 1000000, description: "Número de fila en la planilla, para el resultado (sin esto, la posición en el pedido)" }
+        name: { $ref: "#/components/schemas/ImportCell" }
+        phone: { $ref: "#/components/schemas/ImportCell" }
+        email: { $ref: "#/components/schemas/ImportCell" }
+        client_notes: { $ref: "#/components/schemas/ImportCell" }
+        operation: { $ref: "#/components/schemas/ImportCell" }
+        channel: { $ref: "#/components/schemas/ImportCell" }
+        stage: { $ref: "#/components/schemas/ImportCell" }
+        lost_reason: { $ref: "#/components/schemas/ImportCell" }
+        agent_email: { $ref: "#/components/schemas/ImportCell" }
+        unit_code: { $ref: "#/components/schemas/ImportCell" }
+        development: { $ref: "#/components/schemas/ImportCell" }
+        created_on: { $ref: "#/components/schemas/ImportCell" }
+        note: { $ref: "#/components/schemas/ImportCell" }
+        note_on: { $ref: "#/components/schemas/ImportCell" }
+
+    ImportLeadsInput:
+      type: object
+      additionalProperties: false
+      required: [dry_run, rows]
+      properties:
+        dry_run: { type: boolean, description: "true = no guarda nada y dice qué pasaría" }
+        rows: { type: array, minItems: 1, maxItems: 1000, items: { $ref: "#/components/schemas/ImportLeadRow" } }
+
+    ImportRowResult:
+      type: object
+      required: [row, status, messages, client_id, lead_id]
+      properties:
+        row: { type: integer }
+        status:
+          type: string
+          enum: [created, client_existed, skipped, error]
+          description: "created = cliente y lead nuevos; client_existed = lead nuevo de un cliente que ya estaba; skipped = esa consulta ya existía; error = no se importó (ver messages)"
+        messages: { type: array, items: { type: string }, description: Avisos o errores en español, para mostrar en la fila }
+        client_id: { type: [string, "null"], description: "null en dry_run o con error" }
+        lead_id: { type: [string, "null"], description: "null en dry_run, con error o salteada" }
+
+    ImportLeadsResult:
+      type: object
+      required: [dry_run, summary, rows]
+      properties:
+        dry_run: { type: boolean }
+        summary:
+          type: object
+          required: [total, created, client_existed, skipped, errors]
+          properties:
+            total: { type: integer }
+            created: { type: integer }
+            client_existed: { type: integer }
+            skipped: { type: integer }
+            errors: { type: integer }
+        rows: { type: array, items: { $ref: "#/components/schemas/ImportRowResult" } }
