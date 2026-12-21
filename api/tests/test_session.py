@@ -2,6 +2,7 @@
 
 import time
 import uuid
+from collections.abc import Iterator
 from typing import Any
 
 import psycopg
@@ -136,14 +137,22 @@ PHOTO_USER = uuid.UUID("00000000-0000-0000-0000-0000000000c7")  # a user of thei
 
 
 @pytest.fixture(scope="module")
-def photo_user(schema: str, crm: dict[str, str]) -> str:
-    """An agent of A who edits their profile; returns A's id (the first folder of the photo path)."""
+def photo_user(schema: str, crm: dict[str, str]) -> Iterator[str]:
+    """An agent of A who edits their profile; yields A's id (the first folder of the photo path).
+
+    A is shared with other test files that list its exact agents (test_organization.py), so the agent
+    leaves A when this module ends: /agents lists active members only.
+    """
     with psycopg.connect(schema, autocommit=True) as conn:
         org = conn.execute("select id from organizations where slug = 'alfa'").fetchone()
         assert org is not None
         conn.execute("insert into auth.users (id, email) values (%s, 'foto@a.test')", (PHOTO_USER,))
         conn.execute("select app.add_member(%s, %s, 'agent', 'Foto Prueba', 'foto@a.test')", (org[0], PHOTO_USER))
-    return str(org[0])
+    try:
+        yield str(org[0])
+    finally:
+        with psycopg.connect(schema, autocommit=True) as conn:
+            conn.execute("update memberships set active = false where user_id = %s", (PHOTO_USER,))
 
 
 def _upload(schema: str, path: str) -> None:
