@@ -11,6 +11,10 @@
 -- stage, lost_reason, agent_email, unit_code, development, created_on, note, note_on (dates as
 -- YYYY-MM-DD, counted in the organization's country: noon of that day, or now if that is later).
 --
+-- Imports of one organization run one at a time (an advisory lock until the transaction ends): each
+-- row reads «does this client, this lead exist?» before writing, and two imports at once (a double
+-- click on confirm, two admins) would both read «no» and both write.
+--
 -- Each row runs in its own subtransaction: an error undoes that row only and is reported with its
 -- message. With p_dry_run every row runs (so the second row of a repeated phone sees the client of
 -- the first) and everything is undone at the end; the results say what would happen.
@@ -55,6 +59,7 @@ begin
   if jsonb_typeof(p_rows) is distinct from 'array' then
     raise exception 'rows must be an array' using errcode = '22023';
   end if;
+  perform pg_advisory_xact_lock(hashtextextended('import_leads:' || v_org::text, 0));
 
   select o.phone_country into v_country from public.organizations o where o.id = v_org;
   v_zone := case v_country
@@ -182,9 +187,18 @@ begin
           end if;
         end if;
       exception
-        when sqlstate '23514' or sqlstate '23503' or sqlstate '23505' or sqlstate '22007' or sqlstate '22008' then
+        -- Only this function's own checks and the triggers' (written in Spanish for the user) show their
+        -- message; anything else from the database is logged and reported in general terms.
+        when sqlstate '23514' or sqlstate '23503' then
           v_status := 'error';
           v_messages := jsonb_build_array(sqlerrm);
+          v_client := null;
+          v_lead := null;
+        when sqlstate '23505' then
+          get stacked diagnostics v_detail = message_text;
+          raise log 'import_leads: row % hit a unique constraint: %', v_row, v_detail;
+          v_status := 'error';
+          v_messages := jsonb_build_array('Otro pedido cargó este cliente o esta consulta al mismo tiempo; volvé a importar'::text);
           v_client := null;
           v_lead := null;
         when others then

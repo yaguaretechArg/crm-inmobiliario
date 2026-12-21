@@ -3,6 +3,7 @@ the dates kept, an error undoing only its row, and a dry run that writes nothing
 
 import itertools
 import re
+import threading
 import time
 import uuid
 from datetime import UTC, date, datetime, timedelta
@@ -342,6 +343,38 @@ class TestImport:
             dry_run=True,
         )
         assert marcos["rows"][0]["status"] == "client_existed" and marcos["rows"][0]["messages"] == []
+
+    def test_two_imports_at_once_do_not_duplicate_leads(self, client: TestClient, mint: Mint, schema: str) -> None:
+        # Only leads for a client that already exists: nothing else would make the second request wait.
+        # The same file twice at the same moment, like a double click on confirm.
+        rows = [
+            _row(phone=ROSA_PHONE, name="Rosa Vieja", operation="alquiler", development="Barrio Norte"),
+            _row(phone=ROSA_PHONE, name="Rosa Vieja", operation="compra", unit_code="S-9"),
+        ]
+        token = mint(G_ADMIN)
+        barrier = threading.Barrier(2)
+        answers: list[Any] = []
+
+        def send() -> None:
+            barrier.wait()
+            answers.append(client.post(URL, json={"dry_run": False, "rows": rows}, headers=auth(token)).json())
+
+        threads = [threading.Thread(target=send) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        statuses = sorted(tuple(r["status"] for r in a["rows"]) for a in answers)
+        assert statuses == [("client_existed", "client_existed"), ("skipped", "skipped")]
+        with psycopg.connect(schema) as conn:
+            got = conn.execute(
+                """
+                select count(*) from leads l left join units u on u.id = l.unit_id left join developments d on d.id = l.development_id
+                where l.client_id = %s and ((l.operation = 'alquiler' and d.name = 'Barrio Norte') or (l.operation = 'compra' and u.code = 'S-9'))
+                """,
+                (ROSA,),
+            ).fetchone()
+        assert got is not None and got[0] == 2
 
     def test_a_thousand_rows_fit_in_the_request_time(self, client: TestClient, mint: Mint) -> None:
         rows = [_row(note="Nota", created_on="01/12/2026", note_on="02/12/2026") for _ in range(1000)]

@@ -311,5 +311,9 @@ el front lee el archivo (CSV o Excel) y manda hasta 1000 filas por pedido; cada 
   futuras; los leads quedan con esa fecha de creación. Por eso `app.import_leads` es `SECURITY DEFINER`:
   para los pedidos de usuarios, los triggers fijan `created_at = now()`. Corre como dueño, así que cada
   búsqueda y cada escritura se acota a la organización de quien importa, y solo un admin la puede llamar.
+- **Una importación por vez por inmobiliaria:** `app.import_leads` toma un lock de la organización
+  antes de leer, porque cada fila mira si el cliente y la consulta ya existen; dos pedidos a la vez (un
+  doble clic en confirmar) quedan en fila y el segundo saltea lo que importó el primero. Si espera más
+  de 3 s, responde 503 y reintentar saltea lo ya importado.
 - **Una fila, una subtransacción:** un error deshace solo esa fila. 1000 filas entran en el límite de
   4 s por sentencia de cada transacción (`tests/test_import_leads.py` lo mide).
