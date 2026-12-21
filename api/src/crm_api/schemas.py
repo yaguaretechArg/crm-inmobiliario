@@ -8,7 +8,17 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+    field_validator,
+)
 
 
 class Branding(BaseModel):
@@ -545,3 +555,63 @@ class LeadProposal(BaseModel):
     lead: ProposedLead
     interaction: ProposedInteraction
     missing: list[ProposalMissing]
+
+
+# ───────── importing leads from a spreadsheet ─────────
+
+# A cell as the front read it: text, a number (a phone or a date that Excel keeps as a number), a
+# boolean (a TRUE/FALSE cell) or empty. Strict, so nothing is converted on the way: the importer
+# checks each value and reports it on its row (crm_api/lead_import.py).
+Cell = StrictStr | StrictInt | StrictFloat | StrictBool | None
+
+
+class ImportLeadRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    row: int | None = Field(default=None, ge=1, le=1_000_000)
+    name: Cell = None
+    phone: Cell = None
+    email: Cell = None
+    client_notes: Cell = None
+    operation: Cell = None
+    channel: Cell = None
+    stage: Cell = None
+    lost_reason: Cell = None
+    agent_email: Cell = None
+    unit_code: Cell = None
+    development: Cell = None
+    created_on: Cell = None
+    note: Cell = None
+    note_on: Cell = None
+
+
+class ImportLeadsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dry_run: bool
+    rows: list[ImportLeadRow] = Field(min_length=1, max_length=1000)
+
+
+ImportStatus = Literal["created", "client_existed", "skipped", "error"]
+
+
+class ImportRowResult(BaseModel):
+    row: int
+    status: ImportStatus
+    messages: list[str]
+    client_id: uuid.UUID | None
+    lead_id: uuid.UUID | None
+
+
+class ImportSummary(BaseModel):
+    total: int
+    created: int
+    client_existed: int
+    skipped: int
+    errors: int
+
+
+class ImportLeadsResult(BaseModel):
+    dry_run: bool
+    summary: ImportSummary
+    rows: list[ImportRowResult]

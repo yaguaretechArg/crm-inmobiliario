@@ -25,6 +25,7 @@ import type {
 import { avatarPath } from "@/lib/avatars";
 
 import { db, digitCount, newId, normalizePhone, nowIso, phoneFragment, save } from "./db";
+import { badRow, checkRow, importRows, type ImportRow, type ImportRowResult } from "./lead-import";
 import type { AguavistaLotRecord, ClientRecord, InteractionRecord, InteractionTypeRecord, LeadRecord, OrgRecord, UnitRecord, UserRecord } from "./seed";
 
 /**
@@ -453,6 +454,38 @@ export const handlers = [
       if ([...text].length > 20000) return problem(422, "Texto: hasta 20000 caracteres", "invalid", "text");
       await latency();
       return HttpResponse.json(proposeLead(ctx, text));
+    }),
+  ),
+
+  // ── importing leads from a spreadsheet (lead-import.ts has the rules)
+  http.post(
+    `${API}/imports/leads`,
+    authed(async ({ request, ctx }) => {
+      const body = (await request.json()) as { dry_run?: unknown; rows?: unknown };
+      // Like the API, a malformed body is 422 before the role is looked at (FastAPI validates first).
+      const keysOk = body && typeof body === "object" && Object.keys(body).every((k) => k === "dry_run" || k === "rows");
+      if (!keysOk || typeof body.dry_run !== "boolean" || !Array.isArray(body.rows) || body.rows.length < 1 || body.rows.length > 1000 || body.rows.some(badRow)) {
+        return INVALID_BODY();
+      }
+      if (ctx.user.role !== "admin") return problem(403, "Solo un admin puede importar", "forbidden");
+      const dryRun = body.dry_run;
+      const checked = (body.rows as ImportRow[]).map((raw, i) => ({ sheetRow: raw.row ?? i + 1, ...checkRow(raw) }));
+      // A dry run works on a copy of the data, so a repeated phone still finds the client of its first row.
+      const store = dryRun ? structuredClone(db()) : db();
+      const done = importRows(store, ctx.org, ctx.user, checked.flatMap((c, index) => (c.clean ? [{ index, clean: c.clean }] : [])));
+      if (!dryRun) save();
+      const rows: ImportRowResult[] = checked.map((c, index) => {
+        const r = done.get(index);
+        if (!r) return { row: c.sheetRow, status: "error", messages: c.problems, client_id: null, lead_id: null };
+        return { ...r, row: c.sheetRow, client_id: dryRun ? null : r.client_id, lead_id: dryRun ? null : r.lead_id };
+      });
+      const count = (s: ImportRowResult["status"]) => rows.filter((r) => r.status === s).length;
+      await latency();
+      return HttpResponse.json({
+        dry_run: dryRun,
+        summary: { total: rows.length, created: count("created"), client_existed: count("client_existed"), skipped: count("skipped"), errors: count("error") },
+        rows,
+      });
     }),
   ),
 
