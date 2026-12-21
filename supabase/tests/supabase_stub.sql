@@ -13,7 +13,9 @@ $$;
 create schema auth;
 create table auth.users (
   id uuid primary key default gen_random_uuid(),
-  email text unique
+  email text unique,
+  -- Null until the user opens their invitation or confirms the email (the alta reads it).
+  email_confirmed_at timestamptz
 );
 -- How each user signs in (email, here); the daily backup saves it with auth.users.
 create table auth.identities (

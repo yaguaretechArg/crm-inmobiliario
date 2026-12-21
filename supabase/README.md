@@ -175,23 +175,42 @@ muestra «no tiene acceso»).
 
 ## Alta de una inmobiliaria (sin deploy)
 
-```sql
--- el 4.º dato es el prefijo del país sin "+" ('595' Paraguay): los teléfonos de sus clientes se
--- comparan en E.164 con ese país (0982 000 222 = +595 982 000 222). Sin país, solo los dígitos.
-select app.create_organization('slug', 'Nombre', '{"display_name": "…", "primary": "#…", "primary_ink": "#…"}', '595');
--- a una inmobiliaria que ya tiene clientes, el país se le carga así (lista los que quedarían
--- duplicados, para unirlos a mano):
---   select * from app.set_phone_country('<org_id>', '595');
--- invitar al primer admin por magic link (Auth) y después:
-select app.add_member('<org_id>', '<id del usuario en auth.users>', 'admin', 'Nombre', 'email');
--- módulos opcionales, apagados por defecto:
-update organization_modules set enabled = true, config = '{…}' where org_id = '<org_id>' and module_key = 'aguavista';
-```
+En este orden:
 
-Su subdominio, en los dos lugares que listan hosts exactos (no hay comodín: `yaguaretech.net` tiene otros sitios):
+1. **Su subdominio en las dos listas de hosts exactos** (no hay comodín: `yaguaretech.net` tiene otros
+   sitios), en un PR:
+   - `config.toml` → `[remotes.<entorno>.auth]` `additional_redirect_urls`:
+     `https://<slug>.yaguaretech.net/auth/callback` y `https://<slug>.yaguaretech.net/restablecer-contrasena`;
+     después del merge, `supabase/push-config.sh`. Va antes de invitar al admin: si su URL no está en la
+     lista, Auth manda el link de la invitación a la URL del sitio.
+   - `../api/samconfig.toml` → `CorsOriginRegex` del entorno: sumar `<slug>` a la lista de hosts entre
+     paréntesis; después del merge, el deploy de la API.
+2. **La inmobiliaria, con un comando** (`onboard-org.sh`, que corre `api/src/crm_api/onboarding.py`):
 
-1. `config.toml` → `[remotes.production.auth]` `additional_redirect_urls`: `https://<slug>.yaguaretech.net/auth/callback` y `https://<slug>.yaguaretech.net/restablecer-contrasena`, y `supabase/push-config.sh`.
-2. `../api/template.yaml` → `CorsOriginRegex` (y el `parameter_overrides` de `api/samconfig.toml`): `^https://(solari|<slug>)\.yaguaretech\.net$`, y `sam deploy`.
+   ```bash
+   supabase/onboard-org.sh --slug ejemplo --name "Inmobiliaria Ejemplo" --display-name Ejemplo \
+     --primary "#2F6F5E" --primary-ink "#FFFFFF" --nav dark --country 595 \
+     --logo-on-dark logo-blanco.png --module ai_assistant \
+     --admin-email admin@example.com --admin-name "Nombre Apellido" --dry-run
+   ```
+
+   - Primero con `--dry-run` (muestra qué haría, sin escribir); después lo mismo sin esa opción.
+   - Crea la inmobiliaria con sus semillas (etapas, tipos de interacción y todos los módulos apagados),
+     la marca, el logo (`--logo` para fondo claro, `--logo-on-dark` para oscuro: PNG, JPG o WebP de
+     hasta 2 MB, al bucket `org-public`), prende los módulos pedidos (`--module aguavista`,
+     `--module ai_assistant`; `--ai-cap` cambia el tope de 1000 cargas por mes) e invita al primer admin
+     por mail (el link vence en una hora).
+   - `--country`: el prefijo sin "+" (`595` Paraguay); los teléfonos de los clientes se comparan en
+     E.164 con ese país. A una inmobiliaria que ya tiene clientes, el país se le carga con
+     `select * from app.set_phone_country('<org_id>', '595');`, que lista los que quedarían duplicados.
+   - Se puede volver a correr con las mismas opciones: si falló a mitad de camino (por ejemplo al
+     invitar), termina lo que falta sin duplicar nada. `--reinvite` reenvía la invitación a un admin que
+     no la aceptó.
+   - Valida todo antes de escribir y se niega a seguir si la base y el proyecto no son el mismo
+     (`PROJECT_REF` y `DB_SECRET_ID`, como `import-catalog.sh`; sin ellos, producción).
+   - Un usuario pertenece a una sola inmobiliaria: un admin que ya es miembro de otra frena el alta antes
+     de crear nada.
+3. **Su subdominio en Amplify** (lo hace Dani).
 
 ## Catálogo (importar lo relevado)
 
