@@ -166,9 +166,13 @@ sam deploy --config-env pruebas --stack-name crm-inmobiliario-api-pruebas --regi
   --parameter-overrides 'SupabaseUrl=https://qqqsexfknlwkdvrycfti.supabase.co DatabaseUrlSecret=crm-inmobiliario-pruebas/database-url CorsOriginRegex=^http://localhost:3000$'
 ```
 
-Después alcanza con `sam build --use-container && sam deploy --config-env pruebas --profile yaguaretech`.
-URL: `https://9whha15omi.execute-api.sa-east-1.amazonaws.com` (+ `/api/v1` para el front). CORS acepta solo
-`http://localhost:3000` hasta que haya una URL publicada de pruebas.
+Después alcanza con `sam build --use-container && sam deploy --config-env pruebas --profile yaguaretech`. Si el
+entorno tiene `no_execute_changeset = true`, el deploy solo arma el changeset: revisalo y ejecutalo con
+`aws cloudformation execute-change-set --stack-name crm-inmobiliario-api-pruebas --change-set-name <el que imprimió>`.
+URL: `https://9whha15omi.execute-api.sa-east-1.amazonaws.com` (+ `/api/v1` para el front). CORS acepta el
+front de stage en Amplify y `http://localhost:3000`:
+`CorsOriginRegex=^(http://localhost:3000|https://stage\.d1jw4az8rshdbi\.amplifyapp\.com)$` en `samconfig.toml`
+(en TOML, cada `\` se escribe doble).
 
 ## Qué tiene que cumplir
 1. **Contrato:** `../docs/api/openapi-v1.yaml` (rutas, payloads, errores `problem+json`).
