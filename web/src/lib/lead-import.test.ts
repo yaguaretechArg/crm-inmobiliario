@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ImportLeadsResult } from "@/lib/api/types";
 import { call } from "@/test/server";
 
-import { COLUMNS, chunk, mergeResults, parseCsv, pickSheet, rowsFromGrid } from "./lead-import";
+import { COLUMNS, chunk, gridFromExcel, mergeResults, parseCsv, pickSheet, rowsFromGrid } from "./lead-import";
 
 const HEADERS = ["Nombre", "Teléfono", "Email", "Notas del cliente", "Operación", "Canal", "Etapa", "Motivo de pérdida", "Asesor (email)", "Código de unidad", "Desarrollo", "Fecha de consulta", "Última nota", "Fecha de la última nota"];
 
@@ -87,5 +87,13 @@ describe("planilla de importación", () => {
     const grid = pickSheet(await readExcelFile("public/plantillas/planilla-importacion-leads.xlsx"));
     expect(grid?.[0]).toEqual(COLUMNS.map((c) => c.header));
     expect(rowsFromGrid(grid!)).toEqual({ ok: true, rows: [], ignoredColumns: [] });
+  });
+
+  it("un archivo que no es un Excel válido da un aviso en español, no el error de la librería", async () => {
+    const msg = "No pudimos leer el Excel. Abrilo y guardalo de nuevo como .xlsx.";
+    for (const bytes of [Buffer.from("esto no es un xlsx"), Buffer.alloc(0)]) {
+      await expect(gridFromExcel(() => readExcelFile(bytes))).rejects.toThrow(msg);
+    }
+    await expect(gridFromExcel(async () => [{ sheet: "Otra", data: [["x"]] }])).rejects.toThrow("hoja «Leads»");
   });
 });

@@ -137,6 +137,19 @@ export function pickSheet(sheets: Array<{ sheet: string; data: Grid }>): Grid | 
   return sheets.find((s) => s.data.some((r) => r.some((c) => norm(c) === norm("Teléfono"))))?.data ?? null;
 }
 
+/** Reads the sheet out of an Excel file. The reader's own errors are in English: the person gets one in Spanish. */
+export async function gridFromExcel(read: () => Promise<Array<{ sheet: string; data: Grid }>>): Promise<Grid> {
+  let sheets;
+  try {
+    sheets = await read();
+  } catch {
+    throw new Error("No pudimos leer el Excel. Abrilo y guardalo de nuevo como .xlsx.");
+  }
+  const grid = pickSheet(sheets);
+  if (!grid) throw new Error("No encontramos la hoja «Leads» con los encabezados de la planilla.");
+  return grid;
+}
+
 export const chunk = <T>(items: T[], size = MAX_ROWS_PER_REQUEST): T[][] => {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));

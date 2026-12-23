@@ -7,7 +7,7 @@ import { Button, ButtonLink, Card, CardHeader, EmptyState, ErrorBox, PageHeader,
 import { errorText, useImportLeads, useMe } from "@/lib/api/queries";
 import type { ImportLeadRow, ImportLeadsResult, ImportRowResult } from "@/lib/api/types";
 import { BASE_PATH } from "@/lib/routing/base-path";
-import { MAX_ROWS_PER_REQUEST, chunk, parseCsv, pickSheet, rowsFromGrid, type Grid } from "@/lib/lead-import";
+import { MAX_ROWS_PER_REQUEST, chunk, gridFromExcel, parseCsv, rowsFromGrid, type Grid } from "@/lib/lead-import";
 
 const STATUS: Record<ImportRowResult["status"], { label: string; tone: Tone }> = {
   created: { label: "Cliente y lead nuevos", tone: "ok" },
@@ -22,9 +22,7 @@ async function readFile(file: File): Promise<Grid> {
   if (name.endsWith(".xlsx")) {
     // Loaded on demand: only the admin who imports pays for the reader.
     const { default: readExcelFile } = await import("read-excel-file/browser");
-    const grid = pickSheet(await readExcelFile(file));
-    if (!grid) throw new Error("No encontramos la hoja «Leads» con los encabezados de la planilla.");
-    return grid;
+    return gridFromExcel(() => readExcelFile(file));
   }
   throw new Error("El archivo tiene que ser un Excel (.xlsx) o un CSV. Si es un .xls, guardalo como .xlsx desde Excel.");
 }
