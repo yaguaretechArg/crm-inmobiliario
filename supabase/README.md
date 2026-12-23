@@ -254,7 +254,8 @@ where org_id = (select id from organizations where slug = 'solari') and module_k
 Un segundo proyecto en la nube, `crm-inmobiliario-pruebas` (`qqqsexfknlwkdvrycfti`, São Paulo), con datos
 de prueba y nunca los de Solari: para probar el front contra una API real y para aplicar migraciones y
 deploys antes que en producción. Misma configuración que producción (`[remotes.pruebas]` en
-`config.toml`), salvo las URLs de vuelta: hoy solo `http://localhost:3000`.
+`config.toml`), salvo las URLs de vuelta: el front de stage en Amplify
+(`https://stage.d1jw4az8rshdbi.amplifyapp.com`, el `site_url`) y `http://localhost:3000`.
 
 - Base: la URL está en Secrets Manager, `crm-inmobiliario-pruebas/database-url` (pooler `aws-1-sa-east-1`).
 - El CLI sigue vinculado a producción: todo lo de pruebas lleva `--remote=qqqsexfknlwkdvrycfti` (o el nombre

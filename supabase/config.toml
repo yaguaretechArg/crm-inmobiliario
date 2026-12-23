@@ -106,8 +106,11 @@ project_id = "qqqsexfknlwkdvrycfti"
 enabled = false
 
 [remotes.pruebas.auth]
-site_url = "http://localhost:3000"
+# The stage front published on Amplify; localhost stays for local development against pruebas.
+site_url = "https://stage.d1jw4az8rshdbi.amplifyapp.com"
 additional_redirect_urls = [
+  "https://stage.d1jw4az8rshdbi.amplifyapp.com/auth/callback",
+  "https://stage.d1jw4az8rshdbi.amplifyapp.com/restablecer-contrasena",
   "http://localhost:3000/auth/callback",
   "http://localhost:3000/restablecer-contrasena",
 ]
