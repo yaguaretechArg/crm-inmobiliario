@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { Button, ButtonLink, Card, CardHeader, EmptyState, ErrorBox, PageHeader, Pill, Spinner, type Tone } from "@/components/ui";
 import { errorText, useImportLeads, useMe } from "@/lib/api/queries";
 import type { ImportLeadRow, ImportLeadsResult, ImportRowResult } from "@/lib/api/types";
+import { BASE_PATH } from "@/lib/routing/base-path";
 import { MAX_ROWS_PER_REQUEST, chunk, parseCsv, pickSheet, rowsFromGrid, type Grid } from "@/lib/lead-import";
 
 const STATUS: Record<ImportRowResult["status"], { label: string; tone: Tone }> = {
@@ -118,6 +119,12 @@ function ImportPage() {
               className="block w-full text-[13.5px] file:mr-3 file:h-[var(--control-height)] file:rounded-control file:border file:border-control file:bg-surface file:px-3 file:text-[13.5px] file:font-medium hover:file:bg-raised"
             />
             {reading && <Spinner label="Leyendo la planilla…" />}
+            <p className="text-small">
+              <a href={`${BASE_PATH}/plantillas/planilla-importacion-leads.xlsx`} download className="font-medium text-brand-text underline">
+                Bajar la planilla modelo
+              </a>{" "}
+              <span className="text-muted">(Excel, con las columnas, los valores permitidos y una hoja que explica cada una).</span>
+            </p>
             <p className="text-small text-muted">No se guarda nada hasta que confirmes. Volver a subir la misma planilla saltea lo que ya entró.</p>
           </div>
         </Card>
@@ -232,7 +239,9 @@ function ImportPage() {
 
       {!result && !reading && (
         <p className="text-small text-muted">
-          ¿Todavía no tenés la planilla? Pedísela al equipo de Yaguaretech. <Link href="/leads" className="underline">Volver a los leads</Link>
+          <Link href="/leads" className="underline">
+            Volver a los leads
+          </Link>
         </p>
       )}
     </div>

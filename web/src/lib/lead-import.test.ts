@@ -1,9 +1,10 @@
+import readExcelFile from "read-excel-file/node";
 import { describe, expect, it } from "vitest";
 
 import type { ImportLeadsResult } from "@/lib/api/types";
 import { call } from "@/test/server";
 
-import { chunk, mergeResults, parseCsv, pickSheet, rowsFromGrid } from "./lead-import";
+import { COLUMNS, chunk, mergeResults, parseCsv, pickSheet, rowsFromGrid } from "./lead-import";
 
 const HEADERS = ["Nombre", "Teléfono", "Email", "Notas del cliente", "Operación", "Canal", "Etapa", "Motivo de pérdida", "Asesor (email)", "Código de unidad", "Desarrollo", "Fecha de consulta", "Última nota", "Fecha de la última nota"];
 
@@ -80,5 +81,11 @@ describe("planilla de importación", () => {
     const real = await call<ImportLeadsResult>("usr-solari-admin", "POST", "/imports/leads", { dry_run: false, rows: parsed.rows });
     expect(real.data.summary).toMatchObject({ created: 1, errors: 1 });
     expect((await call("usr-solari-a1", "POST", "/imports/leads", { dry_run: true, rows: parsed.rows })).status).toBe(403);
+  });
+
+  it("la planilla modelo para bajar tiene los mismos encabezados que lee el importador y ninguna fila cargada", async () => {
+    const grid = pickSheet(await readExcelFile("public/plantillas/planilla-importacion-leads.xlsx"));
+    expect(grid?.[0]).toEqual(COLUMNS.map((c) => c.header));
+    expect(rowsFromGrid(grid!)).toEqual({ ok: true, rows: [], ignoredColumns: [] });
   });
 });
