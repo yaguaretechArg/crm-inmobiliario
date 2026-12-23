@@ -163,7 +163,7 @@ uv export --no-dev --no-hashes --no-emit-project -o src/requirements.txt
 sam build --use-container
 sam deploy --config-env pruebas --stack-name crm-inmobiliario-api-pruebas --region sa-east-1 --profile yaguaretech \
   --resolve-s3 --capabilities CAPABILITY_IAM --save-params \
-  --parameter-overrides 'SupabaseUrl=https://qqqsexfknlwkdvrycfti.supabase.co DatabaseUrlSecret=crm-inmobiliario-pruebas/database-url CorsOriginRegex=^http://localhost:3000$'
+  --parameter-overrides 'SupabaseUrl=https://qqqsexfknlwkdvrycfti.supabase.co DatabaseUrlSecret=crm-inmobiliario-pruebas/database-url CorsOriginRegex=^(http://localhost:3000|https://stage\.d1jw4az8rshdbi\.amplifyapp\.com)$'
 ```
 
 Después alcanza con `sam build --use-container && sam deploy --config-env pruebas --profile yaguaretech`. Si el
