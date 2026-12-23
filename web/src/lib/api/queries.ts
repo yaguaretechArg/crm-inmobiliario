@@ -3,7 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
-import type { AguavistaLot, Channel, ClientInput, ClientPatch, Interaction, InteractionInput, LeadInput, LeadPatch, LeadProposalInput, MePatch, ModuleKey, Problem, UnitKind, UnitStatus } from "./types";
+import { chunk, mergeResults } from "@/lib/lead-import";
+import type { AguavistaLot, Channel, ClientInput, ClientPatch, ImportLeadRow, Interaction, InteractionInput, LeadInput, LeadPatch, LeadProposalInput, MePatch, ModuleKey, Problem, UnitKind, UnitStatus } from "./types";
 
 /** Data hooks over the typed client. Every call goes through the contract (openapi-v1.yaml). */
 
@@ -238,6 +239,27 @@ export function useUpdateAguavistaLot() {
       qc.invalidateQueries({ queryKey: ["units"] });
       qc.invalidateQueries({ queryKey: ["unit", lot.unit_id] });
       qc.invalidateQueries({ queryKey: ["development"] });
+    },
+  });
+}
+
+// ───────── import ─────────
+
+/**
+ * Sends the rows of the import sheet. More than 1000 rows go in several requests, one after the other
+ * (a second one must see what the first imported). A real import refreshes everything it may have touched.
+ */
+export function useImportLeads() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ rows, dryRun }: { rows: ImportLeadRow[]; dryRun: boolean }) => {
+      const parts = [];
+      for (const part of chunk(rows)) parts.push(await unwrap(api.POST("/imports/leads", { body: { dry_run: dryRun, rows: part } })));
+      return mergeResults(parts);
+    },
+    onSettled: (_data, _error, vars) => {
+      if (vars.dryRun) return;
+      for (const key of ["leads", "clients", "client", "interactions"]) qc.invalidateQueries({ queryKey: [key] });
     },
   });
 }

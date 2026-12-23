@@ -55,6 +55,11 @@ function LeadsPage() {
           <ButtonLink href="/leads/nuevo" variant="primary" className="press">
             <Icon name="plus" size={15} /> Nuevo lead
           </ButtonLink>
+          {me.data?.user.role === "admin" && (
+            <ButtonLink href="/leads/importar" className="press">
+              Importar planilla
+            </ButtonLink>
+          )}
           <div role="tablist" aria-label="Vista" className="flex rounded-control border border-control bg-surface p-0.5">
             {(
               [
