@@ -817,6 +817,16 @@ describe("módulo reports", () => {
     expect((await call<DailyEmailConfig>(SOLARI_ADMIN, "GET", "/modules/reports/daily-email")).data.recipient_ids).toEqual([SOLARI_ADMIN]);
   });
 
+  it("si se va el único destinatario, el mail se lee apagado y se puede guardar de nuevo", async () => {
+    const only = db().users.find((u) => u.org_id === "org-solari" && u.role === "agent")!;
+    only.role = "admin";
+    await call(SOLARI_ADMIN, "PUT", "/modules/reports/daily-email", { ...config, recipient_ids: [only.id] });
+    only.active = false;
+    const read = await call<DailyEmailConfig>(SOLARI_ADMIN, "GET", "/modules/reports/daily-email");
+    expect(read.data).toMatchObject({ enabled: false, recipient_ids: [] });
+    expect((await call(SOLARI_ADMIN, "PUT", "/modules/reports/daily-email", { ...read.data, send_time: "10:00" })).status).toBe(200);
+  });
+
   it("los admins no figuran entre los asesores sin actividad", async () => {
     const d = (await summary(SOLARI_ADMIN)).data;
     expect(d.attention.inactive_agents.every((a) => a.role === "agent")).toBe(true);
