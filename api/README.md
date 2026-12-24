@@ -44,7 +44,8 @@ template.yaml        AWS SAM: Lambda + HTTP API
 Para sumar una operación: la ruta en `routes/` con el `operation_id` del contrato, las consultas
 dentro de `with db.member_tx(caller) as conn:` (la RLS limita todo a la organización y el commit
 ocurre al cerrar el bloque, antes de responder) y tests que validen la respuesta con
-`assert_schema(..., "<Schema>")`. `tests/test_contract.py` falla si la ruta no está en el contrato.
+`assert_schema(..., "<Schema>")`. `tests/test_contract.py` falla si la ruta no está en el contrato, y
+`tests/test_tenant_isolation.py` si la operación no tiene su caso de aislamiento en `OPERATIONS` (ver Tests).
 
 ## Correr en local
 
@@ -68,7 +69,20 @@ TEST_DATABASE_URL=postgres://…/vacia uv run pytest   # contra una base vacía 
 
 Los tokens de los tests son como los de Supabase (claims del hook real, firmados ES256) y los
 valida el mismo `JwksVerifier` de producción contra un JWKS servido en un puerto local. Corren en
-CI (`.github/workflows/api.yml`) con cada PR que toca `api/`, `supabase/` o el contrato.
+CI (`.github/workflows/api.yml`) con cada PR que toca `api/`, `supabase/` o el contrato, y en cada deploy
+(`deploy.sh`, ver Deploy).
+
+**Aislamiento entre organizaciones** (`tests/test_tenant_isolation.py`): dos organizaciones propias, Norte y
+Sur, con todos los módulos prendidos y filas en cada tabla. Para cada operación del contrato (`OPERATIONS`),
+el admin y el asesor de Sur intentan leer, editar y encontrar (también por teléfono) datos de Norte: un
+recurso de otra organización es 404, la respuesta no nombra nada de Norte y nada de Norte cambia. Lo mismo
+contra la base, con los claims de Sur, para cada tabla de `public` y Storage (`TABLES`: select, update,
+delete e insert; update y delete van sin `where`, porque un `where` suma la política de select y
+taparía una de escritura rota, y el insert tiene que ser rechazado por la RLS, `42501`, no por otra restricción),
+y las funciones `SECURITY DEFINER` que la API puede llamar están revisadas una por una
+(`DEFINER_FUNCTIONS`). Una operación, una tabla o una función nueva sin su entrada hace fallar la suite.
+También cubre que un módulo apagado es 404 y un asesor sobre un lead ajeno, 403.
+`uv run pytest -v tests/test_tenant_isolation.py` lista cada operación y tabla cubierta.
 
 ## Deploy (AWS SAM)
 
@@ -129,13 +143,17 @@ puerto 6543), no la conexión directa, que en el plan gratuito es solo IPv6 y La
 Un campo oculto (`read -s`, el prompt de `sam deploy --guided`) no sirve para esto: si el pegado no
 entra, se guarda otra cosa (una tecla, la ruta de una captura) sin que se note.
 
-**Cada deploy:**
+**Cada deploy**, desde un checkout o un worktree en `origin/main` sin cambios:
 
 ```bash
-uv export --no-dev --no-hashes --no-emit-project -o src/requirements.txt
-sam build --use-container
-sam deploy --profile yaguaretech     # la primera vez: --guided (stack crm-inmobiliario-api, región sa-east-1)
+./deploy.sh produccion
 ```
+
+`deploy.sh` corre ruff, mypy y toda la suite de tests (aislamiento entre organizaciones incluido) sobre lo
+que se va a desplegar, y solo si pasan hace `uv export`, `sam build --use-container` y `sam deploy`. Se niega
+si hay cambios sin commitear en `api/`, `supabase/` o `docs/api/`, o si `HEAD` no es `origin/main`
+(`origin/stage` para pruebas). Los argumentos que siguen al entorno van a `sam deploy`. La primera vez de un
+stack nuevo es `sam deploy --guided` (stack crm-inmobiliario-api, región sa-east-1).
 
 CloudFormation lee el secreto en cada deploy (`DATABASE_URL` en `template.yaml`); nada de la
 contraseña queda en `samconfig.toml` ni en el repo. Pero el valor resuelto queda en la variable de entorno `DATABASE_URL` de la
@@ -166,7 +184,7 @@ sam deploy --config-env pruebas --stack-name crm-inmobiliario-api-pruebas --regi
   --parameter-overrides 'SupabaseUrl=https://qqqsexfknlwkdvrycfti.supabase.co DatabaseUrlSecret=crm-inmobiliario-pruebas/database-url CorsOriginRegex=^(http://localhost:3000|https://stage\.d1jw4az8rshdbi\.amplifyapp\.com)$'
 ```
 
-Después alcanza con `sam build --use-container && sam deploy --config-env pruebas --profile yaguaretech`. Si el
+Después alcanza con `./deploy.sh pruebas` (desde `origin/stage`). Si el
 entorno tiene `no_execute_changeset = true`, el deploy solo arma el changeset: revisalo y ejecutalo con
 `aws cloudformation execute-change-set --stack-name crm-inmobiliario-api-pruebas --change-set-name <el que imprimió>`.
 URL: `https://9whha15omi.execute-api.sa-east-1.amazonaws.com` (+ `/api/v1` para el front). CORS acepta el
