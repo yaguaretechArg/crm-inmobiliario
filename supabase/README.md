@@ -290,6 +290,35 @@ NEXT_PUBLIC_DEFAULT_ORG=pruebas
 Un usuario invitado tiene que abrir primero el mail de invitación (no pedir un enlace nuevo): hasta que la
 acepta, el login por enlace le responde que no puede registrarse.
 
+## Organización demo (Río Claro)
+
+Una inmobiliaria ficticia, «Inmobiliaria Río Claro» (`rioclaro`, país `54`, marca verde propia, **sin ningún
+módulo prendido**: no tiene Aguavista), para mostrar el producto a otras inmobiliarias y para el QA. Es también la
+segunda organización de los tests de aislamiento y de módulos. No tiene ningún dato de un cliente real: nombres,
+teléfonos y precios son inventados (3 desarrollos, 13 unidades, 12 clientes, 13 leads en todas las etapas con su
+historial de notas, llamadas, visitas, presupuestos, financiaciones y ofertas, fechado hacia atrás desde hoy).
+
+- **Se carga con un solo archivo**, como dueño de las tablas (la URL de la base, o el editor SQL del panel):
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/demo/seed-rioclaro.sql`. Crea la organización con
+  `app.create_organization` (la misma función que usa el alta, con sus etapas y tipos de interacción) y carga los
+  datos. Si la organización ya tiene clientes, no carga nada más: se puede correr de nuevo sin duplicar.
+- **Los usuarios** se dan de alta con el script de alta, que reutiliza la organización:
+  `supabase/onboard-org.sh --slug rioclaro --name "Inmobiliaria Río Claro" --display-name "Río Claro" --primary "#2F6F5E" --primary-ink "#FFFFFF" --country 54 --admin-email <mail> --admin-name "<nombre>"`
+  (con `PROJECT_REF` y `DB_SECRET_ID` si es en pruebas). Un usuario pertenece a una sola inmobiliaria: el admin
+  demo necesita **un mail que no sea miembro de otra** (no el de Daniel ni el de David, que ya administran
+  «Pruebas»). El script invita solo al admin; el asesor demo es otra cuenta (otro mail) que se invita desde el panel
+  de Auth y se suma con
+  `insert into memberships (org_id, user_id, role) select id, '<id del usuario>', 'agent' from organizations where slug = 'rioclaro';`
+  (y su perfil en `profiles`).
+- **Los leads se reparten** a los miembros activos al correr otra vez el mismo archivo: los de los clientes con el
+  último dígito impar al admin, los otros al asesor (o al admin si todavía no hay asesor). Solo toca leads sin
+  asesor y no deja «Cambio de asesor» en el historial.
+- **Para verla**: en el entorno de pruebas, `https://stage.d1jw4az8rshdbi.amplifyapp.com/ingresar?org=rioclaro`
+  muestra su marca en el ingreso; ya adentro, la organización sale de la membresía de cada usuario.
+- Cargada en el Supabase de pruebas el 2026-12-23 (sin usuarios todavía). En producción no se carga.
+- `supabase/tests/demo_seed_test.sql` (lo corre `run.sh`) comprueba que carga una sola vez, que no tiene módulos
+  prendidos ni lotes de Aguavista y que cada lead termina en la etapa que dice su historial.
+
 ## Tests
 
 ```bash
