@@ -136,7 +136,7 @@ export function dailySummary(data: MockDb, org: OrgRecord, config: DailyEmailCon
       stale_after_days: config.stale_after_days,
       unassigned_leads: open.filter((l) => !l.assigned_agent_id).length,
       never_contacted_leads: neverContacted,
-      inactive_agents: agents.filter((u) => !dayReal.some((i) => i.author_id === u.id)).map(toAgent),
+      inactive_agents: agents.filter((u) => u.role === "agent" && !dayReal.some((i) => i.author_id === u.id)).map(toAgent),
     },
     funnel: stages.map((s) => ({ stage: { id: s.id, name: s.name, position: s.position, kind: s.kind }, count: funnelCount.get(s.id) ?? 0 })),
   };

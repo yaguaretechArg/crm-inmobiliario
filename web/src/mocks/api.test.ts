@@ -802,6 +802,33 @@ describe("módulo reports", () => {
     expect((await put({ ...config, enabled: false, recipient_ids: [] })).status).toBe(200);
   });
 
+  it("un destinatario que deja de ser admin activo se descarta al leer y no traba el guardado", async () => {
+    const second = db().users.find((u) => u.org_id === "org-solari" && u.role === "agent")!;
+    second.role = "admin";
+    const two = { ...config, recipient_ids: [SOLARI_ADMIN, second.id] };
+    expect((await call(SOLARI_ADMIN, "PUT", "/modules/reports/daily-email", two)).status).toBe(200);
+    second.active = false;
+    const read = await call<DailyEmailConfig>(SOLARI_ADMIN, "GET", "/modules/reports/daily-email");
+    expect(read.data.recipient_ids).toEqual([SOLARI_ADMIN]);
+    expect((await call(SOLARI_ADMIN, "PUT", "/modules/reports/daily-email", read.data)).status).toBe(200);
+    // Same if the person stays but is now an agent.
+    second.active = true;
+    second.role = "agent";
+    expect((await call<DailyEmailConfig>(SOLARI_ADMIN, "GET", "/modules/reports/daily-email")).data.recipient_ids).toEqual([SOLARI_ADMIN]);
+  });
+
+  it("los admins no figuran entre los asesores sin actividad", async () => {
+    const d = (await summary(SOLARI_ADMIN)).data;
+    expect(d.attention.inactive_agents.every((a) => a.role === "agent")).toBe(true);
+    expect(d.by_agent.some((a) => a.agent.role === "admin")).toBe(true);
+  });
+
+  it("la zona por defecto sale del país de la organización", async () => {
+    expect((await call<DailyEmailConfig>(SOLARI_ADMIN, "GET", "/modules/reports/daily-email")).data.timezone).toBe("America/Asuncion");
+    db().organization_modules.push({ org_id: "org-rioclaro", key: "reports", enabled: true, config: {} });
+    expect((await call<DailyEmailConfig>(RC_ADMIN, "GET", "/modules/reports/daily-email")).data.timezone).toBe("America/Argentina/Buenos_Aires");
+  });
+
   it("el mail de prueba va solo a quien lo pide", async () => {
     const r = await call<{ sent_to: string }>(SOLARI_ADMIN, "POST", "/modules/reports/daily-email/test");
     expect(r.status).toBe(202);
