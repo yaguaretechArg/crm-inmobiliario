@@ -27,3 +27,5 @@ for f in "$migrations"/*.sql; do
   psql -f "$f"
 done
 psql -tA -f "$here/rls_test.sql" 2>&1 | sed -e "s/^psql:[^ ]* NOTICE:  /  /" | grep -v "^$"
+psql -f "$here/../demo/seed-rioclaro.sql"
+psql -tA -f "$here/demo_seed_test.sql" 2>&1 | sed -e "s/^psql:[^ ]* NOTICE:  /  /" | grep -v "^$"
