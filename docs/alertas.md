@@ -39,6 +39,14 @@ la función `HealthCheckFunction` del mismo stack. La alarma también salta si e
 (se considera caída la falta de datos), así que un mail puede querer decir que el que se rompió es el ping.
 Cuando vuelve a responder llega un mail `OK`.
 
+**Recién creada, salta sola:** cuando un deploy crea la alarma (el primero con el monitoreo, o un stack
+nuevo), no tiene datos de los 15 minutos anteriores. Como la falta de datos cuenta como caída, pasa enseguida
+a ALARM, y vuelve a OK con la primera corrida del ping, a los 5 minutos como mucho. En pruebas, el 24/12, pasó
+a ALARM a los segundos de crearse y volvió a OK dos minutos después, con una corrida del ping a mano. En ese primer deploy no llega ningún mail,
+porque la suscripción se crea en el mismo deploy y está sin confirmar. Si llega un `ALARM` justo después de un
+deploy seguido de un `OK`, es esto. Para no esperar, se puede correr el ping a mano:
+`aws lambda invoke --function-name <HealthCheckFunctionName> --profile yaguaretech --region sa-east-1 /dev/stdout | cat`.
+
 **Qué hacer:**
 1. Abrir `<ApiUrl>/health/db` en el navegador. `{"status": "ok"}` significa que ya volvió. Un 503 con
    `unavailable` significa que la API anda y la base no responde. Si no carga, el problema es la Lambda o
