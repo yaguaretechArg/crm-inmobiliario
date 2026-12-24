@@ -462,15 +462,22 @@ export interface paths {
         /**
          * Módulo `reports`. Configuración del mail diario de la organización. Solo admin.
          * @description Vive en `organizations.settings -> reports -> daily_email`. Si nadie la configuró, devuelve los valores
-         *     por defecto con `enabled = false`. Los destinatarios son miembros admin activos de la organización;
-         *     un mail que no sea de un miembro no se acepta (se agrega después si hace falta).
+         *     por defecto con `enabled = false`, `send_time = 08:00`, `stale_after_days = 3` y la zona según el país de la
+         *     organización (`phone_country` 595: `America/Asuncion`; si no, `America/Argentina/Buenos_Aires`). Esa zona
+         *     también marca los límites del día de `getDailySummary`, aunque nadie haya configurado el mail.
+         *
+         *     Los destinatarios son miembros admin activos de la organización. Un id que dejó de serlo (se dio de baja
+         *     o pasó a asesor) **se descarta al leer la configuración y al enviar**: el GET no lo devuelve, así que
+         *     volver a guardar lo que devolvió no da 422, y el mail nunca llega a quien ya no es admin activo. Un mail
+         *     que no sea de un miembro no se acepta (se agrega después si hace falta).
          *
          */
         get: operations["getDailyEmailConfig"];
         /**
          * Guarda la configuración del mail diario (reemplaza la anterior). Solo admin.
          * @description Con `enabled = true` hace falta al menos un destinatario (si no, 422). Un destinatario que no es admin
-         *     activo de la organización también es 422.
+         *     activo de la organización también es 422, y una zona que no es IANA válida, también. Un cuerpo con
+         *     campos de más es 422.
          *
          */
         put: operations["updateDailyEmailConfig"];
@@ -593,7 +600,7 @@ export interface components {
                 unassigned_leads: number;
                 /** @description Consultas abiertas sin ninguna interacción desde que entraron */
                 never_contacted_leads: number;
-                /** @description Asesores sin interacciones en el día */
+                /** @description Asesores (sin contar a los admins) sin interacciones en el día */
                 inactive_agents: components["schemas"]["Agent"][];
             };
             funnel: {

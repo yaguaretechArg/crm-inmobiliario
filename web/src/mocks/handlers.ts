@@ -118,7 +118,12 @@ function reportsGate(ctx: Ctx): Response | null {
   return ctx.user.role === "admin" ? null : problem(403, "Solo un admin puede ver los reportes", "forbidden");
 }
 
-const dailyEmailOf = (org: OrgRecord): DailyEmailConfig => ({ ...defaultDailyEmail(org), ...org.settings?.reports?.daily_email });
+/** The saved config over the defaults. A recipient who is no longer an active admin is dropped on read (and would be on send). */
+function dailyEmailOf(org: OrgRecord): DailyEmailConfig {
+  const config = { ...defaultDailyEmail(org), ...org.settings?.reports?.daily_email };
+  const admins = new Set(db().users.filter((u) => u.org_id === org.id && u.role === "admin" && u.active !== false).map((u) => u.id));
+  return { ...config, recipient_ids: config.recipient_ids.filter((id) => admins.has(id)) };
+}
 
 const validZone = (tz: string) => {
   try {
