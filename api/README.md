@@ -190,10 +190,14 @@ alerta y qué hacer está en [`docs/alertas.md`](../docs/alertas.md).
   la cuenta, así que se prenden solo en producción.
 
 Parámetros: `AlertEmail` y `AlertEmail2` (adónde van los mails; vacíos = no se manda nada) y
-`SesReputationAlarms`. En producción, `parameter_overrides` de `samconfig.toml` es una sola cadena, y un
-parámetro que no está ahí toma su valor por defecto en cada deploy. Para producción hay que sumarle
-`AlertEmail=<dirección> SesReputationAlarms=true` (y `AlertEmail2=<otra>` si hace falta). En pruebas,
-`AlertEmail = "<dirección>"` en `[pruebas.deploy.parameters.parameter_overrides]` si se quieren los mails.
+`SesReputationAlarms`. Un parámetro que no está en `parameter_overrides` conserva el valor del deploy
+anterior (`sam deploy` lo manda como `UsePreviousValue`); solo al crear el stack, o la primera vez que el
+parámetro aparece en la plantilla, toma el de por defecto. Por eso sacarlo de `samconfig.toml` no lo apaga:
+para dejar de mandar mails hay que pasar `AlertEmail=""` (y `AlertEmail2=""`) explícitamente. Igual conviene
+tenerlos en `samconfig.toml`, para que quede escrito qué tiene cada stack: en producción, sumar a la cadena
+de `parameter_overrides` `AlertEmail=<dirección> SesReputationAlarms=true` (y `AlertEmail2=<otra>` si hace
+falta); en pruebas, `AlertEmail = "<dirección>"` en `[pruebas.deploy.parameters.parameter_overrides]` si se
+quieren los mails.
 Después del deploy, cada dirección **confirma la suscripción** desde el mail que manda AWS.
 
 ## Qué tiene que cumplir
