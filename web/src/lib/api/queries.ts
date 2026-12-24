@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
 import { chunk, mergeResults } from "@/lib/lead-import";
-import type { AguavistaLot, Channel, ClientInput, ClientPatch, ImportLeadRow, Interaction, InteractionInput, LeadInput, LeadPatch, LeadProposalInput, MePatch, ModuleKey, Problem, UnitKind, UnitStatus } from "./types";
+import type { AguavistaLot, Channel, ClientInput, ClientPatch, DailyEmailConfig, ImportLeadRow, Interaction, InteractionInput, LeadInput, LeadPatch, LeadProposalInput, MePatch, ModuleKey, Problem, UnitKind, UnitStatus } from "./types";
 
 /** Data hooks over the typed client. Every call goes through the contract (openapi-v1.yaml). */
 
@@ -155,6 +155,22 @@ export function useCreateLead() {
 
 /** Asks the assistant to read a pasted or dictated text. It only proposes: nothing is saved. */
 export const useLeadProposal = () => useMutation({ mutationFn: (body: LeadProposalInput) => unwrap(api.POST("/ai/lead-proposals", { body })) });
+
+// ───────── module: reports ─────────
+
+export const useDailyEmailConfig = () =>
+  useQuery({ queryKey: ["reports", "daily-email"], queryFn: () => unwrap(api.GET("/modules/reports/daily-email")), retry: false });
+
+export function useUpdateDailyEmailConfig() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: DailyEmailConfig) => unwrap(api.PUT("/modules/reports/daily-email", { body })),
+    onSuccess: (saved) => qc.setQueryData(["reports", "daily-email"], saved),
+  });
+}
+
+/** Sends today's email only to the person who asks, whatever the schedule says. */
+export const useSendDailyEmailTest = () => useMutation({ mutationFn: () => unwrap(api.POST("/modules/reports/daily-email/test")) });
 
 // ───────── interactions ─────────
 
