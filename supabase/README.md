@@ -262,7 +262,9 @@ deploys antes que en producción. Misma configuración que producción (`[remote
   del entorno en los scripts).
 - Datos: la inmobiliaria «Pruebas» (`pruebas`, país `595`, Aguavista prendido) con el catálogo relevado
   (28 desarrollos, 120 unidades, 32 lotes y el plano) y dos admins invitados.
-- Supabase pausa los proyectos gratis después de 7 días sin uso: se reactiva desde el panel, sin perder nada.
+- Supabase pausa los proyectos gratis después de 7 días sin actividad en la base. El ping cada 5 minutos del
+  stack de la API (`api/README.md` → Monitoreo) hace una consulta y lo evita. Si igual se pausa (el ping no
+  corrió), se reactiva desde el panel, sin perder nada.
 
 ```bash
 # migraciones (la contraseña sale del secreto; nunca en pantalla)

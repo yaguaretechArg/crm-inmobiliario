@@ -1,0 +1,2 @@
+# Nothing to install: the health check uses the standard library and the boto3 of the Lambda runtime.
+# The file is here so that sam build does not warn "requirements.txt file not found".

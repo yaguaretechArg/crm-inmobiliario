@@ -76,4 +76,15 @@ def create_app(
         """Deploy check. Does not touch the database."""
         return {"status": "ok"}
 
+    @app.get("/health/db", include_in_schema=False)
+    def health_db() -> dict[str, str]:
+        """Uptime check (template.yaml, HealthCheckFunction, every 5 minutes): the API answers and
+        reaches the database. The query also keeps a Supabase Free project from being paused, which
+        happens after a week without database activity. A database that does not answer is a 503
+        unavailable, like any other route."""
+        db: Database = app.state.db
+        with db.anon_tx() as conn:
+            conn.execute("select 1")
+        return {"status": "ok"}
+
     return app
