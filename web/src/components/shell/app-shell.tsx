@@ -84,7 +84,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   const router = useRouter();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  const nav = navFor(me.modules.map((m) => m.key));
+  const nav = navFor(me.modules.map((m) => m.key), me.user.role);
   const brand = me.organization.branding;
   const dark = brand.nav_style === "dark";
   const logo = dark ? brand.logo_on_dark_url : brand.logo_url;
