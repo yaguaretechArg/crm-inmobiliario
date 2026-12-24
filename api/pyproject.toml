@@ -49,7 +49,9 @@ ignore = ["B008"]  # FastAPI dependencies are declared as defaults
 [tool.mypy]
 strict = true
 packages = ["crm_api"]
-mypy_path = "src"
+# The health check Lambda (template.yaml, HealthCheckFunction) is its own module, outside the package.
+modules = ["healthcheck"]
+mypy_path = "src:healthcheck"
 
 [[tool.mypy.overrides]]
 module = ["mangum.*", "boto3.*", "botocore.*"]
@@ -57,3 +59,5 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The health check Lambda's module (healthcheck/healthcheck.py), tested in tests/test_healthcheck.py.
+pythonpath = ["healthcheck"]

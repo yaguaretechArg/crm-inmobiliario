@@ -21,7 +21,8 @@ del contrato:
 | `listAguavistaLots`, `updateAguavistaLot`, `getAguavistaPlan` | `GET /api/v1/modules/aguavista/lots`, `PATCH …/lots/{unit_id}`, `GET …/plan` (módulo `aguavista`: 404 si está apagado) |
 | `createLeadProposal` | `POST /api/v1/ai/lead-proposals` (módulo `ai_assistant`: 404 si está apagado; ver Asistente de carga) |
 | `importLeads` | `POST /api/v1/imports/leads` (solo admin; ver Importación de leads) |
-| (deploy) | `GET /health`, fuera del contrato |
+| (deploy) | `GET /health`, fuera del contrato; no toca la base |
+| (monitoreo) | `GET /health/db`, fuera del contrato: hace una consulta a la base (ver Monitoreo) |
 
 Con `NEXT_PUBLIC_API_URL` el front usa esta API en vez de los mocks (ver Para conectar el front).
 
@@ -37,8 +38,9 @@ src/crm_api/
   schemas.py         modelos de respuesta (los del contrato)
   routes/            una ruta por operación del contrato
   lambda_handler.py  entrada de AWS Lambda (Mangum)
+healthcheck/         Lambda del ping cada 5 minutos (ver Monitoreo); solo biblioteca estándar y boto3
 tests/               pytest contra un Postgres temporal con las migraciones de ../supabase
-template.yaml        AWS SAM: Lambda + HTTP API
+template.yaml        AWS SAM: Lambda + HTTP API, ping y alarmas
 ```
 
 Para sumar una operación: la ruta en `routes/` con el `operation_id` del contrato, las consultas
@@ -173,6 +175,26 @@ URL: `https://9whha15omi.execute-api.sa-east-1.amazonaws.com` (+ `/api/v1` para 
 front de stage en Amplify y `http://localhost:3000`:
 `CorsOriginRegex=^(http://localhost:3000|https://stage\.d1jw4az8rshdbi\.amplifyapp\.com)$` en `samconfig.toml`
 (en TOML, cada `\` se escribe doble).
+
+### Monitoreo
+
+Cada stack trae sus alarmas y su tema de SNS (`template.yaml`, sección Monitoring). Qué significa cada
+alerta y qué hacer está en [`docs/alertas.md`](../docs/alertas.md).
+
+- **Ping cada 5 minutos** (`HealthCheckFunction`, `healthcheck/healthcheck.py`): llama a `GET /health/db`
+  por API Gateway y publica la métrica `HealthCheckSucceeded`. La consulta también evita que Supabase Free
+  pause el proyecto, cosa que pasa después de una semana sin actividad en la base.
+- **`ApiDownAlarm`:** 15 minutos sin una respuesta sana, o sin datos del ping.
+- **`ApiErrorsAlarm`:** algún 5xx de API Gateway en 5 minutos.
+- **`SesBounceRateAlarm` y `SesComplaintRateAlarm`:** solo con `SesReputationAlarms=true`. Son de toda
+  la cuenta, así que se prenden solo en producción.
+
+Parámetros: `AlertEmail` y `AlertEmail2` (adónde van los mails; vacíos = no se manda nada) y
+`SesReputationAlarms`. En producción, `parameter_overrides` de `samconfig.toml` es una sola cadena, y un
+parámetro que no está ahí toma su valor por defecto en cada deploy. Para producción hay que sumarle
+`AlertEmail=<dirección> SesReputationAlarms=true` (y `AlertEmail2=<otra>` si hace falta). En pruebas,
+`AlertEmail = "<dirección>"` en `[pruebas.deploy.parameters.parameter_overrides]` si se quieren los mails.
+Después del deploy, cada dirección **confirma la suscripción** desde el mail que manda AWS.
 
 ## Qué tiene que cumplir
 1. **Contrato:** `../docs/api/openapi-v1.yaml` (rutas, payloads, errores `problem+json`).

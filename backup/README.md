@@ -13,7 +13,7 @@ bucket S3 privado de la cuenta de Yaguaretech:
   permiso solo para ese secreto; no queda en la configuración del Lambda. Usa el pooler de Supabase en
   modo sesión (puerto 5432): `pg_dump` no anda en el modo transacción (6543) que usa la API.
 - Alertas por email (SNS): si el Lambda falla, y si pasan 26 horas sin un backup exitoso (cubre
-  también que el disparo diario deje de andar).
+  también que el disparo diario deje de andar). Qué hacer con cada una: [`docs/alertas.md`](../docs/alertas.md).
 
 Stack aparte de la API: `crm-inmobiliario-backup` (`template.yaml`).
 
@@ -64,6 +64,14 @@ En un proyecto vacío con el esquema ya aplicado (un proyecto nuevo de Supabase:
 aws s3 cp s3://<bucket>/<AAAA/MM/DD/crm-data-...sql.gz> . --profile yaguaretech
 backup/restore.sh '<URL de la base destino>' crm-data-...sql.gz
 ```
+
+El destino tiene que ser un Supabase de verdad, con su esquema `auth` completo: el stub de los tests
+(`supabase/tests/supabase_stub.sql`) no tiene todas las columnas de `auth.users` y la restauración falla.
+Para probar en local alcanza con la base y Auth del stack local: `supabase start -x
+studio,imgproxy,mailpit,realtime,storage-api,edge-runtime,logflare,vector,supavisor,postgres-meta,postgrest`,
+`supabase db reset --local` si la base local ya tiene datos, y como destino
+`postgresql://postgres:postgres@127.0.0.1:54322/postgres`. Al terminar, `supabase stop --no-backup` borra la
+copia.
 
 `restore.sh` carga todo en una transacción con los triggers apagados (`session_replication_role =
 replica`, como indica Supabase): si no, reescribirían fechas y autores, y rechazarían leads de asesores

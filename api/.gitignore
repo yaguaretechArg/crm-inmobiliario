@@ -8,6 +8,8 @@ __pycache__/
 # AWS SAM build output and the requirements file it is fed (generated from uv.lock)
 .aws-sam/
 requirements.txt
+# The health check's is written by hand (it installs nothing).
+!healthcheck/requirements.txt
 
 # sam deploy --guided saves the answers here, the database URL (with its password) included
 samconfig.toml

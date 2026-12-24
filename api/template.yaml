@@ -32,6 +32,30 @@ Parameters:
     Type: String
     Default: crm-inmobiliario/anthropic-api-key
     Description: Secrets Manager secret with the Anthropic API key, read by the API when the assistant is first used
+  AlertEmail:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    Description: >-
+      Where the alarms go (each subscription must be confirmed from its inbox). Empty: the alarms
+      still change state and the health check still runs, but nobody is emailed.
+  AlertEmail2:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    Description: A second address for the alarms (optional).
+  SesReputationAlarms:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: >-
+      Alarms on the SES bounce and complaint rates. They are account-wide (every app of the account
+      sends through the same SES), so only one stack turns them on: production.
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+  HasAlertEmail2: !Not [!Equals [!Ref AlertEmail2, ""]]
+  WantsSesReputationAlarms: !Equals [!Ref SesReputationAlarms, "true"]
 
 Resources:
   HttpApi:
@@ -78,7 +102,149 @@ Resources:
             # The gateway's own limit (and its maximum): above the Lambda's 29 s.
             TimeoutInMillis: 30000
 
+  # --- Monitoring (docs/alertas.md says who gets each alarm and what to do) ---
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+
+  AlertSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  AlertSubscription2:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail2
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail2
+
+  # Every 5 minutes, GET /health/db through the gateway: the API answers and reaches the database.
+  # The query also keeps a Supabase Free project from being paused (a week without database activity).
+  HealthCheckFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: healthcheck/
+      Handler: healthcheck.handler
+      Runtime: python3.13
+      Architectures: [x86_64]
+      MemorySize: 128
+      # Above the request's own limit (healthcheck.py, 20 s).
+      Timeout: 30
+      Environment:
+        Variables:
+          HEALTH_URL: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/health/db"
+          METRIC_NAMESPACE: CrmInmobiliario/Api
+          METRIC_STACK: !Ref AWS::StackName
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: cloudwatch:PutMetricData
+              Resource: "*"
+              Condition:
+                StringEquals: { "cloudwatch:namespace": "CrmInmobiliario/Api" }
+      Events:
+        Every5Minutes:
+          Type: Schedule
+          Properties:
+            Schedule: rate(5 minutes)
+      # A late retry would only blur the metric: the next run is 5 minutes away.
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0
+        MaximumEventAgeInSeconds: 60
+
+  # 15 minutes without a healthy answer. Missing data counts as down: it means the checker itself
+  # stopped (schedule off, function failing), and silence must not look healthy.
+  ApiDownAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: !Sub >-
+        The API of ${AWS::StackName} has not answered GET /health/db for 15 minutes (the API, the
+        gateway or the database is down, or the health check stopped). See docs/alertas.md.
+      Namespace: CrmInmobiliario/Api
+      MetricName: HealthCheckSucceeded
+      Dimensions:
+        - { Name: Stack, Value: !Ref AWS::StackName }
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 3
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref AlertTopic]
+      OKActions: [!Ref AlertTopic]
+
+  # Every 5xx the gateway answers: unexpected errors of the app (500), database or Claude not
+  # available (503), and the Lambda crashing or timing out (502/504). The function is only invoked
+  # through the gateway, so this also covers its own failures (no separate AWS/Lambda Errors alarm,
+  # which would send each failure twice).
+  ApiErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: !Sub >-
+        The API of ${AWS::StackName} answered with errors (5xx) in the last 5 minutes. See
+        docs/alertas.md.
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions:
+        - { Name: ApiId, Value: !Ref HttpApi }
+        - { Name: Stage, Value: $default }
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  # SES puts an account under review at about 5 % bounces or 0.1 % complaints; these warn well before.
+  SesBounceRateAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: WantsSesReputationAlarms
+    Properties:
+      AlarmDescription: >-
+        The SES bounce rate of the account reached 2 % (AWS reviews the account at about 5 %). See
+        docs/alertas.md.
+      Namespace: AWS/SES
+      MetricName: Reputation.BounceRate
+      Statistic: Maximum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 0.02
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      OKActions: [!Ref AlertTopic]
+
+  SesComplaintRateAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: WantsSesReputationAlarms
+    Properties:
+      AlarmDescription: >-
+        The SES complaint rate of the account reached 0.05 % (AWS reviews the account at about
+        0.1 %). See docs/alertas.md.
+      Namespace: AWS/SES
+      MetricName: Reputation.ComplaintRate
+      Statistic: Maximum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 0.0005
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      OKActions: [!Ref AlertTopic]
+
 Outputs:
   ApiUrl:
     Description: Base URL; the front's NEXT_PUBLIC_API_URL is this plus /api/v1
     Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  AlertTopicArn:
+    Description: SNS topic of the alarms (to add a subscriber by hand, e.g. a Slack email address)
+    Value: !Ref AlertTopic
+  HealthCheckFunctionName:
+    Value: !Ref HealthCheckFunction
