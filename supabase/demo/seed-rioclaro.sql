@@ -8,8 +8,7 @@
 -- - Run it as the table owner (the project's database URL, or the SQL editor): it sets historic dates
 --   that a signed-in user's request cannot.
 -- - It can run again. Once the organization has clients it loads nothing else; the last block only
---   hands the demo leads to the organization's active members, so run it again after the demo users
---   exist. See supabase/README.md → Organización demo.
+--   hands the demo leads to the demo admin and agent, so run it again once both exist. See supabase/README.md → Organización demo.
 --
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/demo/seed-rioclaro.sql
 
@@ -43,7 +42,7 @@ begin
   -- ───────── catalog ─────────
   for r in select * from (values
     ('torres', 'Torres del Parque', 'Posadas', 'Av. Costanera 1200', 'En construcción',
-     'Dos torres de departamentos de 1 y 2 dormitorios frente a la costanera, con cochera y amenities.', 'Anticipo 30 % y 24 cuotas en pesos.'),
+     'Dos torres de departamentos de 1 y 2 dormitorios frente a la costanera, con cochera y amenities.', 'Anticipo 30 % y 24 cuotas en dólares.'),
     ('lapachos', 'Loteo Los Lapachos', 'Garupá', 'Ruta 12 km 8', 'Lotes con servicios',
      'Loteo abierto de lotes de 300 a 450 m² con luz y agua.', 'Anticipo 20 % y hasta 36 cuotas en dólares.'),
     ('miradores', 'Casas del Mirador', 'Posadas', 'Calle 14 esq. Rucci', 'Entregado',
@@ -126,7 +125,7 @@ begin
         {"s":"Contactado","d":37},
         {"t":"visita","d":34,"b":"Vio la unidad con vista al río."},
         {"s":"Visita hecha","d":34},
-        {"t":"financiacion","d":30,"b":"Plan en 24 cuotas.","x":{"plan_name":"24 cuotas en pesos","down_payment":34500,"installments":24,"installment":3350,"currency":"USD"}},
+        {"t":"financiacion","d":30,"b":"Plan en 24 cuotas.","x":{"plan_name":"24 cuotas en dólares","down_payment":34500,"installments":24,"installment":3350,"currency":"USD"}},
         {"t":"oferta","d":27,"b":"Aceptó el precio de lista.","x":{"amount":115000,"currency":"USD"}},
         {"s":"Oferta","d":27},{"s":"Cerrado","d":20}]},
       {"c":"c05","unit":"RC-121","channel":"facebook","op":"alquiler","stage":"Contactado","days":33,"h":[
@@ -202,9 +201,10 @@ end
 $seed$;
 
 -- Hand the demo leads to the organization's active members: the leads of the odd-numbered clients to the
--- first admin, the others to the first agent (or to the admin if there is no agent yet). Only leads that
--- have no assignee, so it is safe to run again whenever a demo user is added. It is not a reassignment
--- made by someone, so it leaves no «Cambio de asesor» in the history.
+-- first admin, the others to the first agent. It only does it once both exist (with only the admin, all
+-- would go to them and the agent would later find nothing left to receive), so run it again after the demo
+-- admin and the demo agent are in. Only leads that have no assignee, so it is safe to run again. It is not a
+-- reassignment made by someone, so it leaves no «Cambio de asesor» in the history.
 do $assign$
 begin
   alter table public.leads disable trigger leads_assignment_changed;
@@ -217,10 +217,10 @@ begin
     where m.org_id = o.id and m.active and m.role = 'agent' order by m.created_at limit 1)
   update public.leads l
   set assigned_agent_id = case when right(c.phone, 1)::int % 2 = 1 then (select user_id from admin_user)
-                               else coalesce((select user_id from agent_user), (select user_id from admin_user)) end
+                               else (select user_id from agent_user) end
   from public.clients c, o
   where l.org_id = o.id and c.id = l.client_id and l.assigned_agent_id is null
-    and exists (select 1 from admin_user);
+    and exists (select 1 from admin_user) and exists (select 1 from agent_user);
   alter table public.leads enable trigger leads_assignment_changed;
 end
 $assign$;

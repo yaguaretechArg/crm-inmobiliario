@@ -1,5 +1,5 @@
--- The demo organization (supabase/demo/seed-rioclaro.sql): it loads once, keeps every module off, is
--- and its leads are consistent with their history.
+-- The demo organization (supabase/demo/seed-rioclaro.sql): it loads once, keeps every module off, and
+-- its leads are consistent with their history.
 -- run.sh applies the seed before this file. Same style as rls_test.sql.
 \set ON_ERROR_STOP on
 \set QUIET on

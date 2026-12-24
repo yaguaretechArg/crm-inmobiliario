@@ -310,9 +310,9 @@ historial de notas, llamadas, visitas, presupuestos, financiaciones y ofertas, f
   de Auth y se suma con
   `insert into memberships (org_id, user_id, role) select id, '<id del usuario>', 'agent' from organizations where slug = 'rioclaro';`
   (y su perfil en `profiles`).
-- **Los leads se reparten** a los miembros activos al correr otra vez el mismo archivo: los de los clientes con el
-  último dígito impar al admin, los otros al asesor (o al admin si todavía no hay asesor). Solo toca leads sin
-  asesor y no deja «Cambio de asesor» en el historial.
+- **Los leads se reparten** al correr otra vez el mismo archivo **cuando ya existen el admin y el asesor** (con solo
+  el admin no reparte nada, así el asesor no se queda sin leads): los de los clientes con el último dígito impar al
+  admin, los otros al asesor. Solo toca leads sin asesor y no deja «Cambio de asesor» en el historial.
 - **Para verla**: en el entorno de pruebas, `https://stage.d1jw4az8rshdbi.amplifyapp.com/ingresar?org=rioclaro`
   muestra su marca en el ingreso; ya adentro, la organización sale de la membresía de cada usuario.
 - Cargada en el Supabase de pruebas el 2026-12-23 (sin usuarios todavía). En producción no se carga.
