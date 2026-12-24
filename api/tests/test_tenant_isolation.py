@@ -654,22 +654,24 @@ def _attempt(
     norte: str,
     table: str,
     also_refused: str | None = None,
-) -> list[str]:
-    """Runs `query` as `role` and answers Norte's rows of `table` right after, read as the owner; all
-    rolled back. Only the database's refusal (42501: no privilege or a policy) counts as refused: any
-    other error means the attempt stopped before the policy decided, and proves nothing."""
+) -> tuple[bool, list[str]]:
+    """Runs `query` as `role` and answers whether the database refused it and Norte's rows of `table`
+    right after, read as the owner; all rolled back. Only the database's refusal (42501: no privilege or
+    a policy) counts as refused: any other error means the attempt stopped before the policy decided,
+    and proves nothing."""
     with conn.transaction(force_rollback=True):
         conn.execute(sql.SQL("set local role {}").format(sql.Identifier(role)))
+        refused = False
         try:
             with conn.transaction():
                 conn.execute(query, params)
         except psycopg.errors.InsufficientPrivilege:
-            pass
+            refused = True
         except psycopg.errors.Error as e:
-            if also_refused is not None and e.sqlstate == also_refused:
-                return _snapshot_as_owner(conn, norte, table)
-            raise AssertionError(f"{query.as_string(conn)[:60]}…: {type(e).__name__} {e}") from None
-        return _snapshot_as_owner(conn, norte, table)
+            if also_refused is None or e.sqlstate != also_refused:
+                raise AssertionError(f"{query.as_string(conn)[:60]}…: {type(e).__name__} {e}") from None
+            refused = True
+        return refused, _snapshot_as_owner(conn, norte, table)
 
 
 def _snapshot_as_owner(conn: psycopg.Connection[Any], norte: str, table: str) -> list[str]:
@@ -700,9 +702,9 @@ def test_table_reaches_nothing_of_another_organization(
 
     # Without WHERE: what the policies let through is all the write reaches.
     update = sql.SQL("update {} set {}").format(target, sql.SQL(spec.update))
-    assert _attempt(conn, role, update, params, norte, table) == before, f"{role} of Sur changed Norte's {table}"
+    assert _attempt(conn, role, update, params, norte, table)[1] == before, f"{role} of Sur changed Norte's {table}"
     delete = sql.SQL("delete from {}").format(target)
-    assert _attempt(conn, role, delete, params, norte, table) == before, f"{role} of Sur deleted Norte's {table}"
+    assert _attempt(conn, role, delete, params, norte, table)[1] == before, f"{role} of Sur deleted Norte's {table}"
 
     # A copy of a Norte row (new id), still saying it is Norte's.
     schema_name, _, name = table.rpartition(".")
@@ -728,7 +730,9 @@ def test_table_reaches_nothing_of_another_organization(
         target, cols, cols, target
     )
     refused_first = (spec.refused_first or {}).get(role)
-    after = _attempt(conn, role, insert, {"row": json.dumps(row)}, norte, table, refused_first)
+    refused, after = _attempt(conn, role, insert, {"row": json.dumps(row)}, norte, table, refused_first)
+    # Refused, and not only "not counted as Norte's": a copy that got in elsewhere still points to Norte.
+    assert refused, f"{role} of Sur inserted a copy of a row of Norte in {table}"
     assert after == before, f"{role} of Sur inserted into Norte's {table}"
 
 
