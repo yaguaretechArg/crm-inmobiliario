@@ -1,4 +1,4 @@
-import type { Branding, Channel, CreatedVia, ModuleKey, Operation, Role, UnitKind, UnitStatus } from "@/lib/api/types";
+import type { Branding, DailyEmailConfig, Channel, CreatedVia, ModuleKey, Operation, Role, UnitKind, UnitStatus } from "@/lib/api/types";
 
 import { asset } from "@/lib/routing/base-path";
 
@@ -10,10 +10,18 @@ import solari from "./fixtures/solari.json";
  * - Solari Bienes Raíces: catalog surveyed from its website, the `aguavista` module on.
  * - Inmobiliaria Río Claro: fictitious demo organization, no optional modules.
  */
-export const DB_VERSION = 9; // 7: the «Cambio de asesor» system type; 8: phone_country per organization; 9: the `ai_assistant` module for Solari
+export const DB_VERSION = 10; // 7: the «Cambio de asesor» system type; 8: phone_country per organization; 9: the `ai_assistant` module for Solari; 10: the `reports` module for Solari
 
 /** `phone_country`: calling code without "+" used to normalize client phones (organizations.phone_country). */
-export type OrgRecord = { id: string; slug: string; name: string; branding: Branding; phone_country: string | null };
+/** `settings.reports.daily_email` is organizations.settings -> reports -> daily_email (module `reports`). */
+export type OrgRecord = {
+  id: string;
+  slug: string;
+  name: string;
+  branding: Branding;
+  phone_country: string | null;
+  settings?: { reports?: { daily_email?: DailyEmailConfig } };
+};
 export type ModuleRecord = { org_id: string; key: ModuleKey; enabled: boolean; config: Record<string, unknown> };
 /** `active: false` is a membership that was turned off (the person left the agency). */
 export type UserRecord = { id: string; org_id: string; name: string; email: string; role: Role; active?: boolean; avatar_path?: string | null };
@@ -303,6 +311,7 @@ function rawSeed(): MockDb {
         config: solari.aguavista_plan,
       },
       { org_id: ORG_SOLARI, key: "ai_assistant", enabled: true, config: {} },
+      { org_id: ORG_SOLARI, key: "reports", enabled: true, config: {} },
     ],
     users: USERS,
     stages: [...stagesFor(ORG_SOLARI), ...stagesFor(ORG_DEMO)],

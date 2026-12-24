@@ -7,6 +7,7 @@ import type {
   ClientInput,
   ClientPatch,
   ClientSummary,
+  DailyEmailConfig,
   Development,
   Interaction,
   InteractionInput,
@@ -25,6 +26,7 @@ import type {
 import { avatarPath } from "@/lib/avatars";
 
 import { db, digitCount, newId, normalizePhone, nowIso, phoneFragment, save } from "./db";
+import { dailySummary, defaultDailyEmail, todayIn } from "./reports";
 import { badRow, checkRow, importRows, type ImportRow, type ImportRowResult } from "./lead-import";
 import type { AguavistaLotRecord, ClientRecord, InteractionRecord, InteractionTypeRecord, LeadRecord, OrgRecord, UnitRecord, UserRecord } from "./seed";
 
@@ -107,6 +109,43 @@ const activeModules = (org_id: string): ActiveModule[] =>
     .map((m) => ({ key: m.key, config: m.config }));
 
 export const hasModule = (org_id: string, key: ModuleKey) => activeModules(org_id).some((m) => m.key === key);
+
+// ───────── module: reports ─────────
+
+/** Module off is 404 for everyone (before the role is looked at); then only an admin passes. */
+function reportsGate(ctx: Ctx): Response | null {
+  if (!hasModule(ctx.org.id, "reports")) return notFound();
+  return ctx.user.role === "admin" ? null : problem(403, "Solo un admin puede ver los reportes", "forbidden");
+}
+
+const dailyEmailOf = (org: OrgRecord): DailyEmailConfig => ({ ...defaultDailyEmail(org), ...org.settings?.reports?.daily_email });
+
+const validZone = (tz: string) => {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Same checks as the API (schemas.DailyEmailConfig): the cleaned config, or the error text for a 422. */
+function cleanDailyEmail(org_id: string, body: Record<string, unknown> | null): DailyEmailConfig | string {
+  const bad = "Revisá la configuración del mail diario";
+  if (!body || typeof body !== "object" || Array.isArray(body)) return bad;
+  const keys = ["enabled", "send_time", "timezone", "recipient_ids", "stale_after_days"];
+  if (Object.keys(body).some((k) => !keys.includes(k)) || keys.some((k) => !(k in body))) return bad;
+  const { enabled, send_time, timezone, recipient_ids, stale_after_days } = body;
+  if (typeof enabled !== "boolean") return bad;
+  if (typeof send_time !== "string" || !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(send_time)) return "La hora de envío tiene que ser HH:MM";
+  if (typeof timezone !== "string" || !validZone(timezone)) return "La zona horaria no es válida";
+  if (!Number.isInteger(stale_after_days) || (stale_after_days as number) < 1 || (stale_after_days as number) > 30) return "Los días sin contacto van de 1 a 30";
+  if (!Array.isArray(recipient_ids) || recipient_ids.length > 20 || recipient_ids.some((r) => typeof r !== "string") || new Set(recipient_ids).size !== recipient_ids.length) return bad;
+  const admins = new Set(db().users.filter((u) => u.org_id === org_id && u.role === "admin" && u.active !== false).map((u) => u.id));
+  if (recipient_ids.some((r) => !admins.has(r as string))) return "Los destinatarios tienen que ser admins de la inmobiliaria";
+  if (enabled && recipient_ids.length === 0) return "Elegí al menos un destinatario para activar el mail";
+  return { enabled, send_time, timezone, recipient_ids: recipient_ids as string[], stale_after_days: stale_after_days as number };
+}
 
 // ───────── shaping ─────────
 
@@ -811,6 +850,46 @@ export const handlers = [
       const u = db().units.find((x) => x.id === params.id && x.org_id === ctx.org.id);
       return u ? HttpResponse.json(toUnit(u)) : notFound();
     }),
+  ),
+
+  // ── module: reports (daily summary, daily email settings; admin only)
+  http.get(
+    `${API}/reports/daily-summary`,
+    authed(({ request, ctx }) => {
+      const denied = reportsGate(ctx);
+      if (denied) return denied;
+      const config = dailyEmailOf(ctx.org);
+      const raw = new URL(request.url).searchParams.get("date");
+      const today = todayIn(config.timezone);
+      if (raw !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(Date.parse(`${raw}T00:00:00Z`)) || new Date(`${raw}T00:00:00Z`).toISOString().slice(0, 10) !== raw || raw > today)) {
+        return INVALID_BODY();
+      }
+      return HttpResponse.json(dailySummary(db(), ctx.org, config, raw ?? today));
+    }),
+  ),
+
+  http.get(
+    `${API}/modules/reports/daily-email`,
+    authed(({ ctx }) => reportsGate(ctx) ?? HttpResponse.json(dailyEmailOf(ctx.org))),
+  ),
+
+  http.put(
+    `${API}/modules/reports/daily-email`,
+    authed(async ({ request, ctx }) => {
+      const denied = reportsGate(ctx);
+      if (denied) return denied;
+      const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+      const config = cleanDailyEmail(ctx.org.id, body);
+      if (typeof config === "string") return problem(422, config, "invalid");
+      ctx.org.settings = { ...ctx.org.settings, reports: { ...ctx.org.settings?.reports, daily_email: config } };
+      save();
+      return HttpResponse.json(config);
+    }),
+  ),
+
+  http.post(
+    `${API}/modules/reports/daily-email/test`,
+    authed(({ ctx }) => reportsGate(ctx) ?? HttpResponse.json({ sent_to: ctx.user.email }, { status: 202 })),
   ),
 
   // ── module: aguavista (Solari only)
