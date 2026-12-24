@@ -77,7 +77,9 @@ Sur, con todos los módulos prendidos y filas en cada tabla. Para cada operació
 el admin y el asesor de Sur intentan leer, editar y encontrar (también por teléfono) datos de Norte: un
 recurso de otra organización es 404, la respuesta no nombra nada de Norte y nada de Norte cambia. Lo mismo
 contra la base, con los claims de Sur, para cada tabla de `public` y Storage (`TABLES`: select, update,
-delete e insert), y las funciones `SECURITY DEFINER` que la API puede llamar están revisadas una por una
+delete e insert; update y delete van sin `where`, porque un `where` suma la política de select y
+taparía una de escritura rota, y el insert tiene que ser rechazado por la RLS, `42501`, no por otra restricción),
+y las funciones `SECURITY DEFINER` que la API puede llamar están revisadas una por una
 (`DEFINER_FUNCTIONS`). Una operación, una tabla o una función nueva sin su entrada hace fallar la suite.
 También cubre que un módulo apagado es 404 y un asesor sobre un lead ajeno, 403.
 `uv run pytest -v tests/test_tenant_isolation.py` lista cada operación y tabla cubierta.

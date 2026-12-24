@@ -19,13 +19,13 @@ and with rows in every table, so a 404 between them never comes only from a modu
 import json
 import uuid
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from typing import Any
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg import sql
-from psycopg.rows import dict_row
 
 from crm_api.assistant import AssistantReply, TokenUsage
 from crm_api.db import Database
@@ -154,38 +154,90 @@ def orgs(schema: str) -> dict[str, Any]:
     return {"norte": norte, "sur": sur, "n": n, "s": s, "stages": stages, "types": types}
 
 
-# Every row of Norte, read as the owner: what the cases compare before and after.
-SNAPSHOT_TABLES = (
-    "organizations", "organization_modules", "memberships", "stages", "interaction_types", "clients", "leads",
-    "interactions", "developments", "units", "aguavista_lots", "unit_status_changes", "ai_usage",
-)  # fmt: skip
+# ───────── every table and how to find Norte's rows in it ─────────
 
 
-def _snapshot(conn: psycopg.Connection[Any], norte: str) -> dict[str, list[str]]:
-    out: dict[str, list[str]] = {}
-    for table in SNAPSHOT_TABLES:
-        column = "id" if table == "organizations" else "org_id"
-        query = sql.SQL("select t::text from {} t where {} = %s order by 1").format(
-            sql.Identifier(table), sql.Identifier(column)
-        )
-        out[table] = [r[0] for r in conn.execute(query, (norte,))]
-    query = "select p::text from profiles p where id = any(%s) order by 1"
-    out["profiles"] = [r[0] for r in conn.execute(query, ([N_ADMIN, N_AGENT],))]
-    out["storage"] = [
-        r[0] for r in conn.execute("select name from storage.objects where name like %s order by 1", (f"{norte}/%",))
-    ]
-    return out
+@dataclass(frozen=True)
+class Table:
+    """`rows`: Norte's rows. `update`: a SET that writes constants and reads no column (a write that
+    reads one, also in its WHERE, gets the SELECT policy too, which would hide a broken UPDATE policy)."""
+
+    rows: str
+    update: str
+    # Changes to the copy of a Norte row that the insert attempt sends (given the `orgs` fixture): only
+    # what a BEFORE trigger rejects before the policy gets to decide (constraints run after it).
+    copy: Callable[[dict[str, Any]], dict[str, Any]] = lambda orgs: {}
+    # Role -> SQLSTATE of a trigger that refuses the insert before the policy, always, for that role.
+    refused_first: dict[str, str] | None = None
+
+
+# Every table of `public` (the Data API exposes them all), plus Storage.
+TABLES: dict[str, Table] = {
+    "organizations": Table("id = %(norte)s", "name = 'Pisada'"),
+    "organization_modules": Table("org_id = %(norte)s", "config = '{}'"),
+    "memberships": Table("org_id = %(norte)s", "active = true"),
+    "profiles": Table("id = any(%(norte_users)s)", "full_name = 'Pisado'"),
+    # Yaguaretech's people: no organization sees them (as_sur adds a row).
+    "superadmins": Table("true", "created_at = now()"),
+    "stages": Table("org_id = %(norte)s", "name = 'Pisada'"),
+    "interaction_types": Table("org_id = %(norte)s", "name = 'Pisado'"),
+    "clients": Table("org_id = %(norte)s", "notes = 'pisado'"),
+    "leads": Table("org_id = %(norte)s", "channel = 'otro'", lambda orgs: {"assigned_agent_id": None}),
+    # For anon the BEFORE trigger reads the type under anon's RLS, sees none and refuses every insert.
+    "interactions": Table(
+        "org_id = %(norte)s",
+        "body = 'pisado'",
+        lambda orgs: {"type_id": orgs["types"][orgs["sur"]][0]},
+        {"anon": "23514"},
+    ),
+    "developments": Table("org_id = %(norte)s", "description = 'pisada'"),
+    "units": Table("org_id = %(norte)s", "title = 'Pisada'"),
+    "aguavista_lots": Table("org_id = %(norte)s", "block = 'pisada'"),
+    "unit_status_changes": Table("org_id = %(norte)s", "to_status = 'vendido'"),
+    "ai_usage": Table("org_id = %(norte)s", "model = 'pisado'"),
+    "storage.objects": Table("name like %(norte_prefix)s", "bucket_id = 'org-files'"),
+}
+
+
+def _qualified(table: str) -> sql.Composable:
+    schema, _, name = table.rpartition(".")
+    return sql.Identifier(schema or "public", name)
+
+
+def _params(norte: str) -> dict[str, Any]:
+    return {"norte": norte, "norte_users": [N_ADMIN, N_AGENT], "norte_prefix": f"{norte}/%"}
+
+
+def _rows(table: str) -> sql.Composable:
+    return sql.SQL("select t::text from {} t where {} order by 1").format(
+        _qualified(table), sql.SQL(TABLES[table].rows)
+    )
+
+
+def _snapshot(conn: psycopg.Connection[Any], norte: str, table: str | None = None) -> dict[str, list[str]]:
+    """Norte's rows in every table (or in one), read as the owner: what the cases compare before and after."""
+    params = _params(norte)
+    return {t: [r[0] for r in conn.execute(_rows(t), params)] for t in ([table] if table else TABLES)}
+
+
+def _is_uuid(value: Any) -> bool:
+    try:
+        uuid.UUID(str(value))
+    except ValueError:
+        return False
+    return True
 
 
 def _norte_ids(conn: psycopg.Connection[Any], norte: str) -> set[str]:
-    """Every id of a Norte row: none may show up in an answer to Sur, nor in a row of Sur."""
+    """Every id of a Norte row: none may show up in an answer to Sur."""
     found: set[str] = {norte, str(N_ADMIN), str(N_AGENT)}
-    for table in SNAPSHOT_TABLES:
-        if table == "organizations":
+    params = _params(norte)
+    for table, spec in TABLES.items():
+        if table == "superadmins":
             continue
-        query = sql.SQL("select to_jsonb(t) from {} t where org_id = %s").format(sql.Identifier(table))
-        for (row,) in conn.execute(query, (norte,)):
-            found |= {str(v) for k, v in row.items() if (k == "id" or k.endswith("_id")) and v}
+        query = sql.SQL("select to_jsonb(t) from {} t where {}").format(_qualified(table), sql.SQL(spec.rows))
+        for (row,) in conn.execute(query, params):
+            found |= {str(v) for k, v in row.items() if (k == "id" or k.endswith("_id")) and _is_uuid(v)}
     return found
 
 
@@ -562,31 +614,6 @@ class TestModulesAndRoles:
 
 # ───────── the database: one case per table ─────────
 
-# How to find Norte's rows in each table of `public` (the Data API exposes them all), plus Storage.
-TABLES: dict[str, str] = {
-    "organizations": "id = %(norte)s",
-    "organization_modules": "org_id = %(norte)s",
-    "memberships": "org_id = %(norte)s",
-    "profiles": "id = any(%(norte_users)s)",
-    "superadmins": "true",  # Yaguaretech's people: no organization sees them (a row is added in the test)
-    "stages": "org_id = %(norte)s",
-    "interaction_types": "org_id = %(norte)s",
-    "clients": "org_id = %(norte)s",
-    "leads": "org_id = %(norte)s",
-    "interactions": "org_id = %(norte)s",
-    "developments": "org_id = %(norte)s",
-    "units": "org_id = %(norte)s",
-    "aguavista_lots": "org_id = %(norte)s",
-    "unit_status_changes": "org_id = %(norte)s",
-    "ai_usage": "org_id = %(norte)s",
-    "storage.objects": "name like %(norte_prefix)s",
-}
-
-
-def _qualified(table: str) -> sql.Composable:
-    schema, _, name = table.rpartition(".")
-    return sql.Identifier(schema or "public", name)
-
 
 def test_every_table_has_an_isolation_case(schema: str) -> None:
     with psycopg.connect(schema) as conn:
@@ -603,51 +630,84 @@ def test_every_table_has_an_isolation_case(schema: str) -> None:
 
 
 @pytest.fixture
-def as_sur(schema: str, orgs: dict[str, Any]) -> Iterator[tuple[psycopg.Connection[Any], dict[str, Any]]]:
+def as_sur(schema: str, orgs: dict[str, Any]) -> Iterator[psycopg.Connection[Any]]:
     """One transaction, always rolled back: a superadmin row, then Sur's admin as Supabase would run them."""
     with psycopg.connect(schema) as conn:
         conn.execute("insert into superadmins (user_id) values (%s)", (N_ADMIN,))
-        params = {"norte": orgs["norte"], "norte_users": [N_ADMIN, N_AGENT], "norte_prefix": f"{orgs['norte']}/%"}
-        counts = {t: _count(conn, t, params) for t in TABLES}
-        assert all(counts.values()), f"Norte has no rows in: {[t for t, n in counts.items() if not n]}"
+        empty = [t for t, rows in _snapshot(conn, orgs["norte"]).items() if not rows]
+        assert not empty, f"Norte has no rows in: {empty}"
         event = json.dumps({"user_id": str(S_ADMIN), "claims": {"sub": str(S_ADMIN), "role": "authenticated"}})
         claims = conn.execute("select public.custom_access_token_hook(%s::jsonb) -> 'claims'", (event,)).fetchone()
         assert claims is not None and claims[0]["org_id"] == orgs["sur"]
         conn.execute("select set_config('request.jwt.claims', %s, true)", (json.dumps(claims[0]),))
         try:
-            yield conn, {**params, "counts": counts}
+            yield conn
         finally:
             conn.rollback()
 
 
-def _count(conn: psycopg.Connection[Any], table: str, params: dict[str, Any]) -> int:
-    query = sql.SQL("select count(*) from {} where ").format(_qualified(table)) + sql.SQL(TABLES[table])
-    row = conn.execute(query, params).fetchone()
-    return int(row[0]) if row else 0
+def _attempt(
+    conn: psycopg.Connection[Any],
+    role: str,
+    query: sql.Composable,
+    params: dict[str, Any],
+    norte: str,
+    table: str,
+    also_refused: str | None = None,
+) -> list[str]:
+    """Runs `query` as `role` and answers Norte's rows of `table` right after, read as the owner; all
+    rolled back. Only the database's refusal (42501: no privilege or a policy) counts as refused: any
+    other error means the attempt stopped before the policy decided, and proves nothing."""
+    with conn.transaction(force_rollback=True):
+        conn.execute(sql.SQL("set local role {}").format(sql.Identifier(role)))
+        try:
+            with conn.transaction():
+                conn.execute(query, params)
+        except psycopg.errors.InsufficientPrivilege:
+            pass
+        except psycopg.errors.Error as e:
+            if also_refused is not None and e.sqlstate == also_refused:
+                return _snapshot_as_owner(conn, norte, table)
+            raise AssertionError(f"{query.as_string(conn)[:60]}…: {type(e).__name__} {e}") from None
+        return _snapshot_as_owner(conn, norte, table)
 
 
-def _rejected_or_none(conn: psycopg.Connection[Any], query: sql.Composable, params: dict[str, Any]) -> int:
-    """Rows a write touched, or 0 when the database refused it (no privilege, RLS check, constraint)."""
-    try:
-        with conn.transaction():
-            return conn.execute(query, params).rowcount
-    except psycopg.errors.Error:
-        return 0
+def _snapshot_as_owner(conn: psycopg.Connection[Any], norte: str, table: str) -> list[str]:
+    conn.execute("reset role")
+    return _snapshot(conn, norte, table)[table]
 
 
 @pytest.mark.parametrize("table", list(TABLES))
 @pytest.mark.parametrize("role", ["authenticated", "anon"])
 def test_table_reaches_nothing_of_another_organization(
-    table: str, role: str, as_sur: tuple[psycopg.Connection[Any], dict[str, Any]]
+    table: str, role: str, as_sur: psycopg.Connection[Any], orgs: dict[str, Any]
 ) -> None:
-    conn, params = as_sur
-    target = _qualified(table)
-    where = sql.SQL(TABLES[table])
-    # A copy of one of Norte's rows, with a new id when it has one, to try to insert as Sur.
+    conn, norte, spec, target = as_sur, orgs["norte"], TABLES[table], _qualified(table)
+    params = _params(norte)
+    before = _snapshot(conn, norte, table)[table]
+
+    with conn.transaction(force_rollback=True):
+        conn.execute(sql.SQL("set local role {}").format(sql.Identifier(role)))
+        try:
+            with conn.transaction():
+                got = conn.execute(
+                    sql.SQL("select count(*) from {} where {}").format(target, sql.SQL(spec.rows)), params
+                ).fetchone()
+                visible = int(got[0]) if got else 0
+        except psycopg.errors.InsufficientPrivilege:
+            visible = 0  # no select grant at all
+    assert visible == 0, f"{role} of Sur reads {visible} rows of Norte in {table}"
+
+    # Without WHERE: what the policies let through is all the write reaches.
+    update = sql.SQL("update {} set {}").format(target, sql.SQL(spec.update))
+    assert _attempt(conn, role, update, params, norte, table) == before, f"{role} of Sur changed Norte's {table}"
+    delete = sql.SQL("delete from {}").format(target)
+    assert _attempt(conn, role, delete, params, norte, table) == before, f"{role} of Sur deleted Norte's {table}"
+
+    # A copy of a Norte row (new id), still saying it is Norte's.
     schema_name, _, name = table.rpartition(".")
-    conn.row_factory = dict_row
     columns = [
-        r["column_name"]
+        r[0]
         for r in conn.execute(
             "select column_name from information_schema.columns where table_schema = %s and table_name = %s"
             " and is_generated = 'NEVER' and identity_generation is null order by ordinal_position",
@@ -655,43 +715,21 @@ def test_table_reaches_nothing_of_another_organization(
         )
     ]
     sample = conn.execute(
-        sql.SQL("select to_jsonb(t) as r from {} t where ").format(target) + where + sql.SQL(" limit 1"), params
+        sql.SQL("select to_jsonb(t) from {} t where {} limit 1").format(target, sql.SQL(spec.rows)), params
     ).fetchone()
     assert sample is not None
-    row = dict(sample["r"])
-    if "id" in row:
+    row = {**sample[0], **spec.copy(orgs)}
+    if "id" in row and table != "profiles":
         row["id"] = str(uuid.uuid4())
     if table == "storage.objects":
-        row["name"] = f"{params['norte']}/intruso.txt"
-    conn.row_factory = psycopg.rows.tuple_row
-
-    conn.execute(sql.SQL("set local role {}").format(sql.Identifier(role)))
-    try:
-        with conn.transaction():
-            got = conn.execute(sql.SQL("select count(*) from {} where ").format(target) + where, params).fetchone()
-            visible = int(got[0]) if got else 0
-    except psycopg.errors.InsufficientPrivilege:
-        visible = 0  # no select grant at all
-    assert visible == 0, f"{role} of Sur reads {visible} rows of Norte in {table}"
-    first = sql.Identifier(columns[0])
-    updated = _rejected_or_none(
-        conn, sql.SQL("update {} set {} = {} where ").format(target, first, first) + where, params
-    )
-    assert updated == 0, f"{role} of Sur updated {updated} rows of Norte in {table}"
-    deleted = _rejected_or_none(conn, sql.SQL("delete from {} where ").format(target) + where, params)
-    assert deleted == 0, f"{role} of Sur deleted {deleted} rows of Norte in {table}"
+        row["name"] = f"{norte}/intruso.txt"
+    cols = sql.SQL(", ").join(map(sql.Identifier, columns))
     insert = sql.SQL("insert into {} ({}) select {} from jsonb_populate_record(null::{}, %(row)s)").format(
-        target,
-        sql.SQL(", ").join(map(sql.Identifier, columns)),
-        sql.SQL(", ").join(map(sql.Identifier, columns)),
-        target,
+        target, cols, cols, target
     )
-    # Refused, whatever the reason: a copy that landed in Sur would still point to Norte's rows.
-    inserted = _rejected_or_none(conn, insert, {**params, "row": json.dumps(row)})
-    assert inserted == 0, f"{role} of Sur inserted a copy of a row of Norte in {table}"
-    conn.execute("reset role")
-    after = _count(conn, table, params)
-    assert after == params["counts"][table], f"{role} of Sur added rows to Norte in {table}"
+    refused_first = (spec.refused_first or {}).get(role)
+    after = _attempt(conn, role, insert, {"row": json.dumps(row)}, norte, table, refused_first)
+    assert after == before, f"{role} of Sur inserted into Norte's {table}"
 
 
 # SECURITY DEFINER functions the API roles can call skip RLS: each one was checked to act only on the
@@ -730,18 +768,18 @@ def test_every_definer_function_was_reviewed(schema: str) -> None:
 
 
 def test_the_lot_function_does_not_reach_another_organization(
-    as_sur: tuple[psycopg.Connection[Any], dict[str, Any]], orgs: dict[str, Any]
+    as_sur: psycopg.Connection[Any], orgs: dict[str, Any]
 ) -> None:
-    conn, _ = as_sur
+    conn = as_sur
     conn.execute("set local role authenticated")
     with pytest.raises(psycopg.errors.NoDataFound):
         conn.execute("select public.aguavista_set_lot_status(%s, 'vendido')", (orgs["n"]["unit"],))
 
 
 def test_finishing_an_ai_call_does_not_reach_another_organization(
-    as_sur: tuple[psycopg.Connection[Any], dict[str, Any]], orgs: dict[str, Any]
+    as_sur: psycopg.Connection[Any], orgs: dict[str, Any]
 ) -> None:
-    conn, _ = as_sur
+    conn = as_sur
     conn.execute("set local role authenticated")
     conn.execute("select app.finish_ai_call(%s, 'ok', 1, 1, 0, 0, 99)", (orgs["n"]["usage"],))
     conn.execute("reset role")
