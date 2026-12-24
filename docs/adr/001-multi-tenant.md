@@ -28,5 +28,6 @@ venderlo a otras inmobiliarias. Si se construye a medida de Solari, ese trabajo 
   admin, módulos apagados), sin deploy.
 
 ## Consecuencias
-- Tests automáticos de aislamiento antes de cada deploy.
+- Tests automáticos de aislamiento antes de cada deploy (`api/tests/test_tenant_isolation.py`, que
+  `api/deploy.sh` corre antes de desplegar).
 - Un recurso de otra organización responde 404 (no 403) para no revelar que existe.
