@@ -419,6 +419,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reports/daily-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Módulo `reports`. Resumen del día de la organización. Solo admin.
+         * @description Es el único cálculo que alimenta el mail diario y el conector de solo lectura para Claude, así los dos
+         *     dicen lo mismo. El día se cuenta en la zona horaria de la organización (`daily_email.timezone`).
+         *     Sin `date`, es hoy; una fecha futura es 422.
+         *
+         *     Responde 404 si la organización no tiene el módulo `reports` (antes de mirar el rol) y 403 si el rol
+         *     no es admin. Un día sin actividad devuelve igual el resumen, con los totales en cero.
+         *
+         *     - **Consultas nuevas** y **sin asesor** se cuentan por la fecha de alta de la consulta.
+         *     - **Interacciones** son las que no son de sistema (`cambio_etapa` y `reasignacion` no cuentan acá).
+         *     - **Cambios de etapa, ganadas y perdidas** salen de los cambios de etapa del día; las perdidas traen el motivo.
+         *     - **Sin contacto hace N días:** consultas abiertas de un asesor sin interacción en los últimos
+         *       `stale_after_days` días (si nunca tuvieron una, se cuenta desde el alta).
+         *     - **Embudo:** consultas por etapa al cierre del día consultado, en el orden de las etapas.
+         *
+         */
+        get: operations["getDailySummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/modules/reports/daily-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Módulo `reports`. Configuración del mail diario de la organización. Solo admin.
+         * @description Vive en `organizations.settings -> reports -> daily_email`. Si nadie la configuró, devuelve los valores
+         *     por defecto con `enabled = false`, `send_time = 08:00`, `stale_after_days = 3` y la zona según el país de la
+         *     organización (`phone_country` 595: `America/Asuncion`; si no, `America/Argentina/Buenos_Aires`). Esa zona
+         *     también marca los límites del día de `getDailySummary`, aunque nadie haya configurado el mail.
+         *
+         *     Los destinatarios son miembros admin activos de la organización. Un id que dejó de serlo (se dio de baja
+         *     o pasó a asesor) **se descarta al leer la configuración y al enviar**: el GET no lo devuelve, así que
+         *     volver a guardar lo que devolvió no da 422, y el mail nunca llega a quien ya no es admin activo. Si con eso
+         *     no queda ningún destinatario, el GET devuelve `enabled = false` (no queda un mail «activo» que no le llega a nadie). Un mail
+         *     que no sea de un miembro no se acepta (se agrega después si hace falta).
+         *
+         */
+        get: operations["getDailyEmailConfig"];
+        /**
+         * Guarda la configuración del mail diario (reemplaza la anterior). Solo admin.
+         * @description Con `enabled = true` hace falta al menos un destinatario (si no, 422). Un destinatario que no es admin
+         *     activo de la organización también es 422, y una zona que no es IANA válida, también. Un cuerpo con
+         *     campos de más es 422.
+         *
+         */
+        put: operations["updateDailyEmailConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/modules/reports/daily-email/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Manda el mail diario de hoy solo a quien lo pide, sin esperar la hora ni mirar `enabled`. Solo admin.
+         * @description No cuenta como envío del día (no entra en `report_deliveries` como entrega normal) y no avisa a los
+         *     demás destinatarios.
+         *
+         */
+        post: operations["sendDailyEmailTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -448,7 +540,75 @@ export interface components {
         /** @enum {string} */
         UnitStatus: "disponible" | "reservado" | "vendido";
         /** @enum {string} */
-        ModuleKey: "aguavista" | "chatbot" | "meta_inbox" | "public_lots" | "ai_assistant";
+        ModuleKey: "aguavista" | "chatbot" | "meta_inbox" | "public_lots" | "ai_assistant" | "reports";
+        DailyEmailConfig: {
+            /** @description Apagado por defecto */
+            enabled: boolean;
+            /** @description Hora de envío, HH:MM en `timezone` (por defecto 08:00) */
+            send_time: string;
+            /** @description Zona horaria IANA de la organización */
+            timezone: string;
+            /** @description Miembros admin activos que reciben el mail */
+            recipient_ids: string[];
+            /** @description Días sin contacto para marcar una consulta como desatendida (por defecto 3) */
+            stale_after_days: number;
+        };
+        DailyEmailTestResult: {
+            /**
+             * Format: email
+             * @description Mail de quien lo pidió
+             */
+            sent_to: string;
+        };
+        CountByKey: {
+            key: string;
+            /** @description Nombre para mostrar, en español */
+            name: string;
+            count: number;
+        };
+        DailySummary: {
+            /** Format: date */
+            date: string;
+            timezone: string;
+            totals: {
+                new_leads: number;
+                /** @description Solo canales con consultas, de más a menos */
+                new_leads_by_channel: components["schemas"]["CountByKey"][];
+                /** @description Consultas nuevas del día que siguen sin asesor */
+                new_unassigned: number;
+                interactions: number;
+                interactions_by_type: components["schemas"]["CountByKey"][];
+                stage_changes: number;
+                won: number;
+                lost: number;
+                /** @description `key` es el motivo; sin motivo, `sin_motivo` */
+                lost_by_reason: components["schemas"]["CountByKey"][];
+            };
+            /** @description Asesores y admins activos, por nombre */
+            by_agent: {
+                agent: components["schemas"]["Agent"];
+                /** @description Consultas nuevas asignadas a esta persona */
+                new_leads: number;
+                /** @description Interacciones que registró */
+                interactions: number;
+                stage_changes: number;
+                /** @description Consultas abiertas suyas sin contacto hace más de `stale_after_days` */
+                stale_leads: number;
+            }[];
+            attention: {
+                stale_after_days: number;
+                /** @description Consultas abiertas sin asesor, de cualquier día */
+                unassigned_leads: number;
+                /** @description Consultas abiertas sin ninguna interacción desde que entraron */
+                never_contacted_leads: number;
+                /** @description Asesores (sin contar a los admins) sin interacciones en el día */
+                inactive_agents: components["schemas"]["Agent"][];
+            };
+            funnel: {
+                stage: components["schemas"]["Stage"];
+                count: number;
+            }[];
+        };
         Branding: {
             display_name: string;
             /** @description Logo para fondo claro */
@@ -1573,6 +1733,103 @@ export interface operations {
                     "application/json": components["schemas"]["AguavistaPlan"];
                 };
             };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getDailySummary: {
+        parameters: {
+            query?: {
+                /** @description AAAA-MM-DD; sin valor, hoy */
+                date?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailySummary"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+        };
+    };
+    getDailyEmailConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyEmailConfig"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateDailyEmailConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DailyEmailConfig"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyEmailConfig"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+        };
+    };
+    sendDailyEmailTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Encolado */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyEmailTestResult"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
     };

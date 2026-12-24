@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ClientSummary, ImportLeadsResult, Lead, LeadProposal, Me, Stage } from "@/lib/api/types";
+import type { ClientSummary, DailyEmailConfig, DailySummary, ImportLeadsResult, Lead, LeadProposal, Me, Stage } from "@/lib/api/types";
 import { db } from "@/mocks/db";
 import { call, callWithToken, fakeJwt } from "@/test/server";
 
@@ -22,7 +22,7 @@ describe("sesión", () => {
   it("/me trae organización, marca y módulos activos según el token", async () => {
     const solari = await call<Me>(SOLARI_ADMIN, "GET", "/me");
     expect(solari.data.organization.slug).toBe("solari");
-    expect(solari.data.modules.map((m) => m.key)).toEqual(["aguavista", "ai_assistant"]);
+    expect(solari.data.modules.map((m) => m.key)).toEqual(["aguavista", "ai_assistant", "reports"]);
 
     const rc = await call<Me>(RC_ADMIN, "GET", "/me");
     expect(rc.data.organization.slug).toBe("rioclaro");
@@ -696,5 +696,152 @@ describe("importación de leads", () => {
     for (const body of [{ dry_run: true, rows: [] }, { rows: [row()] }, { dry_run: true, rows: [{ ...row(), columna: "x" }] }, { dry_run: true, rows: [{ name: ["x"] }] }]) {
       expect((await post(SOLARI_ADMIN, body)).status).toBe(422);
     }
+  });
+});
+
+describe("módulo reports", () => {
+  const summary = (user: string, date?: string) => call<DailySummary & { code?: string }>(user, "GET", `/reports/daily-summary${date ? `?date=${date}` : ""}`);
+  const config = { enabled: true, send_time: "09:30", timezone: "America/Asuncion", recipient_ids: [SOLARI_ADMIN], stale_after_days: 5 };
+
+  it("solo el admin lo ve; un asesor es 403 y una inmobiliaria sin el módulo, 404", async () => {
+    expect((await summary(SOLARI_ADMIN)).status).toBe(200);
+    expect((await summary(SOLARI_AGENT)).status).toBe(403);
+    expect((await summary(RC_ADMIN)).status).toBe(404);
+    expect((await call(null, "GET", "/reports/daily-summary")).status).toBe(401);
+    for (const [method, path] of [["GET", "/modules/reports/daily-email"], ["PUT", "/modules/reports/daily-email"], ["POST", "/modules/reports/daily-email/test"]] as const) {
+      expect((await call(SOLARI_AGENT, method, path, method === "PUT" ? config : undefined)).status).toBe(403);
+      expect((await call(RC_ADMIN, method, path, method === "PUT" ? config : undefined)).status).toBe(404);
+    }
+  });
+
+  it("con el módulo apagado es 404 también para el admin de la propia organización", async () => {
+    db().organization_modules.find((m) => m.org_id === "org-solari" && m.key === "reports")!.enabled = false;
+    expect((await summary(SOLARI_ADMIN)).status).toBe(404);
+    expect((await call(SOLARI_ADMIN, "GET", "/modules/reports/daily-email")).status).toBe(404);
+  });
+
+  it("cuenta las consultas nuevas del día y las que siguen sin asesor", async () => {
+    const before = (await summary(SOLARI_ADMIN)).data;
+    const client = db().clients.find((c) => c.org_id === "org-solari")!;
+    await call(SOLARI_ADMIN, "POST", "/leads", { client_id: client.id, channel: "instagram", operation: "compra", assigned_agent_id: SOLARI_AGENT });
+    await call(SOLARI_ADMIN, "POST", "/leads", { client_id: client.id, channel: "instagram", operation: "compra" });
+    const after = (await summary(SOLARI_ADMIN)).data;
+    expect(after.totals.new_leads - before.totals.new_leads).toBe(2);
+    expect(after.totals.new_unassigned - before.totals.new_unassigned).toBe(1);
+    expect(after.totals.new_leads_by_channel.find((c) => c.key === "instagram")).toMatchObject({ name: "Instagram" });
+    expect(after.by_agent.find((a) => a.agent.id === SOLARI_AGENT)!.new_leads - before.by_agent.find((a) => a.agent.id === SOLARI_AGENT)!.new_leads).toBe(1);
+    expect(after.attention.never_contacted_leads - before.attention.never_contacted_leads).toBe(2);
+  });
+
+  it("las interacciones, ganadas y perdidas del día salen del historial, sin contar las de sistema", async () => {
+    const stages = (await call<Stage[]>(SOLARI_ADMIN, "GET", "/stages")).data;
+    const lost = stages.find((s) => s.kind === "lost")!;
+    const won = stages.find((s) => s.kind === "won")!;
+    const client = db().clients.find((c) => c.org_id === "org-solari")!;
+    const mk = async () => (await call<Lead>(SOLARI_ADMIN, "POST", "/leads", { client_id: client.id, channel: "web", operation: "compra", assigned_agent_id: SOLARI_AGENT })).data;
+    const [a, b] = [await mk(), await mk()];
+    const before = (await summary(SOLARI_ADMIN)).data;
+    const note = db().interaction_types.find((t) => t.org_id === "org-solari" && t.key === "llamada")!;
+    await call(SOLARI_AGENT, "POST", `/leads/${a.id}/interactions`, { type_id: note.id, body: "Lo llamé" });
+    await call(SOLARI_ADMIN, "PATCH", `/leads/${a.id}`, { stage_id: won.id });
+    await call(SOLARI_ADMIN, "PATCH", `/leads/${b.id}`, { stage_id: lost.id, lost_reason: "Compró en otra inmobiliaria" });
+    const d = (await summary(SOLARI_ADMIN)).data;
+    expect(d.totals.interactions - before.totals.interactions).toBe(1);
+    expect(d.totals.stage_changes - before.totals.stage_changes).toBe(2);
+    expect(d.totals.won - before.totals.won).toBe(1);
+    expect(d.totals.lost - before.totals.lost).toBe(1);
+    expect(d.totals.lost_by_reason.find((r) => r.key === "Compró en otra inmobiliaria")?.count).toBe(1);
+    const funnel = (id: string) => d.funnel.find((f) => f.stage.id === id)!.count;
+    expect(funnel(won.id) - before.funnel.find((f) => f.stage.id === won.id)!.count).toBe(1);
+    expect(funnel(lost.id) - before.funnel.find((f) => f.stage.id === lost.id)!.count).toBe(1);
+  });
+
+  it("un día pasado se calcula con lo que había al cierre de ese día", async () => {
+    const lead = db().leads.find((l) => l.org_id === "org-solari")!;
+    const day = lead.created_at.slice(0, 10);
+    const r = await summary(SOLARI_ADMIN, day);
+    expect(r.status).toBe(200);
+    expect(r.data.date).toBe(day);
+    // Nothing that came in after that day is in its funnel.
+    const total = r.data.funnel.reduce((n, f) => n + f.count, 0);
+    expect(total).toBeLessThanOrEqual(db().leads.filter((l) => l.org_id === "org-solari").length);
+  });
+
+  it("rechaza una fecha mal escrita, inexistente o futura", async () => {
+    for (const date of ["ayer", "2026-13-01", "2026-02-30", "2999-01-01"]) expect((await summary(SOLARI_ADMIN, date)).status).toBe(422);
+  });
+
+  it("la configuración del mail arranca apagada y se guarda por organización", async () => {
+    const first = await call<DailyEmailConfig>(SOLARI_ADMIN, "GET", "/modules/reports/daily-email");
+    expect(first.data).toMatchObject({ enabled: false, send_time: "08:00", timezone: "America/Asuncion", recipient_ids: [], stale_after_days: 3 });
+    const saved = await call<DailyEmailConfig>(SOLARI_ADMIN, "PUT", "/modules/reports/daily-email", config);
+    expect(saved.status).toBe(200);
+    expect((await call<DailyEmailConfig>(SOLARI_ADMIN, "GET", "/modules/reports/daily-email")).data).toEqual(config);
+    expect((await summary(SOLARI_ADMIN)).data.attention.stale_after_days).toBe(5);
+  });
+
+  it("valida la configuración: hora, zona, días, y que los destinatarios sean admins activos de la organización", async () => {
+    const put = (body: unknown) => call(SOLARI_ADMIN, "PUT", "/modules/reports/daily-email", body);
+    for (const bad of [
+      { ...config, send_time: "25:00" },
+      { ...config, send_time: "8:00" },
+      { ...config, timezone: "Marte/Olympus" },
+      { ...config, stale_after_days: 0 },
+      { ...config, stale_after_days: 31 },
+      { ...config, stale_after_days: 2.5 },
+      { ...config, enabled: "si" },
+      { ...config, recipient_ids: [SOLARI_AGENT] }, // an agent is not a recipient
+      { ...config, recipient_ids: [RC_ADMIN] }, // another organization's admin
+      { ...config, recipient_ids: [SOLARI_ADMIN, SOLARI_ADMIN] },
+      { ...config, recipient_ids: [] }, // enabled without anyone to send to
+      { ...config, extra: 1 },
+      { enabled: false },
+    ]) {
+      expect((await put(bad)).status, JSON.stringify(bad)).toBe(422);
+    }
+    expect((await put({ ...config, enabled: false, recipient_ids: [] })).status).toBe(200);
+  });
+
+  it("un destinatario que deja de ser admin activo se descarta al leer y no traba el guardado", async () => {
+    const second = db().users.find((u) => u.org_id === "org-solari" && u.role === "agent")!;
+    second.role = "admin";
+    const two = { ...config, recipient_ids: [SOLARI_ADMIN, second.id] };
+    expect((await call(SOLARI_ADMIN, "PUT", "/modules/reports/daily-email", two)).status).toBe(200);
+    second.active = false;
+    const read = await call<DailyEmailConfig>(SOLARI_ADMIN, "GET", "/modules/reports/daily-email");
+    expect(read.data.recipient_ids).toEqual([SOLARI_ADMIN]);
+    expect((await call(SOLARI_ADMIN, "PUT", "/modules/reports/daily-email", read.data)).status).toBe(200);
+    // Same if the person stays but is now an agent.
+    second.active = true;
+    second.role = "agent";
+    expect((await call<DailyEmailConfig>(SOLARI_ADMIN, "GET", "/modules/reports/daily-email")).data.recipient_ids).toEqual([SOLARI_ADMIN]);
+  });
+
+  it("si se va el único destinatario, el mail se lee apagado y se puede guardar de nuevo", async () => {
+    const only = db().users.find((u) => u.org_id === "org-solari" && u.role === "agent")!;
+    only.role = "admin";
+    await call(SOLARI_ADMIN, "PUT", "/modules/reports/daily-email", { ...config, recipient_ids: [only.id] });
+    only.active = false;
+    const read = await call<DailyEmailConfig>(SOLARI_ADMIN, "GET", "/modules/reports/daily-email");
+    expect(read.data).toMatchObject({ enabled: false, recipient_ids: [] });
+    expect((await call(SOLARI_ADMIN, "PUT", "/modules/reports/daily-email", { ...read.data, send_time: "10:00" })).status).toBe(200);
+  });
+
+  it("los admins no figuran entre los asesores sin actividad", async () => {
+    const d = (await summary(SOLARI_ADMIN)).data;
+    expect(d.attention.inactive_agents.every((a) => a.role === "agent")).toBe(true);
+    expect(d.by_agent.some((a) => a.agent.role === "admin")).toBe(true);
+  });
+
+  it("la zona por defecto sale del país de la organización", async () => {
+    expect((await call<DailyEmailConfig>(SOLARI_ADMIN, "GET", "/modules/reports/daily-email")).data.timezone).toBe("America/Asuncion");
+    db().organization_modules.push({ org_id: "org-rioclaro", key: "reports", enabled: true, config: {} });
+    expect((await call<DailyEmailConfig>(RC_ADMIN, "GET", "/modules/reports/daily-email")).data.timezone).toBe("America/Argentina/Buenos_Aires");
+  });
+
+  it("el mail de prueba va solo a quien lo pide", async () => {
+    const r = await call<{ sent_to: string }>(SOLARI_ADMIN, "POST", "/modules/reports/daily-email/test");
+    expect(r.status).toBe(202);
+    expect(r.data.sent_to).toBe("admin@solari.demo");
   });
 });

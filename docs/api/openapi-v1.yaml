@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM inmobiliario — API v1
-  version: 0.5.0
+  version: 0.6.0
   description: |
     Contrato entre el front (Next.js) y la API (FastAPI en Lambda).
 
@@ -16,7 +16,7 @@ info:
     ruta con sesión.
 
     **Módulos por organización.** Los módulos opcionales (`aguavista`, y a futuro `chatbot`,
-    `meta_inbox`, `public_lots`, `ai_assistant`) se activan en `organization_modules`. Sus rutas responden
+    `meta_inbox`, `public_lots`, `ai_assistant`, `reports`) se activan en `organization_modules`. Sus rutas responden
     **404** si la organización no tiene el módulo activo.
 
     **Errores** en `application/problem+json` (`Problem`). Además de las respuestas de cada operación,
@@ -39,6 +39,7 @@ tags:
   - name: catálogo
   - name: ia
   - name: importación
+  - name: reportes
 
 paths:
   /public/organizations/{slug}/branding:
@@ -429,6 +430,87 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AguavistaPlan" } } } }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /reports/daily-summary:
+    get:
+      tags: [reportes]
+      operationId: getDailySummary
+      summary: Módulo `reports`. Resumen del día de la organización. Solo admin.
+      description: |
+        Es el único cálculo que alimenta el mail diario y el conector de solo lectura para Claude, así los dos
+        dicen lo mismo. El día se cuenta en la zona horaria de la organización (`daily_email.timezone`).
+        Sin `date`, es hoy; una fecha futura es 422.
+
+        Responde 404 si la organización no tiene el módulo `reports` (antes de mirar el rol) y 403 si el rol
+        no es admin. Un día sin actividad devuelve igual el resumen, con los totales en cero.
+
+        - **Consultas nuevas** y **sin asesor** se cuentan por la fecha de alta de la consulta.
+        - **Interacciones** son las que no son de sistema (`cambio_etapa` y `reasignacion` no cuentan acá).
+        - **Cambios de etapa, ganadas y perdidas** salen de los cambios de etapa del día; las perdidas traen el motivo.
+        - **Sin contacto hace N días:** consultas abiertas de un asesor sin interacción en los últimos
+          `stale_after_days` días (si nunca tuvieron una, se cuenta desde el alta).
+        - **Embudo:** consultas por etapa al cierre del día consultado, en el orden de las etapas.
+      x-roles: [admin]
+      parameters:
+        - { name: date, in: query, required: false, schema: { type: string, format: date }, description: "AAAA-MM-DD; sin valor, hoy" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DailySummary" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /modules/reports/daily-email:
+    get:
+      tags: [reportes]
+      operationId: getDailyEmailConfig
+      summary: Módulo `reports`. Configuración del mail diario de la organización. Solo admin.
+      description: |
+        Vive en `organizations.settings -> reports -> daily_email`. Si nadie la configuró, devuelve los valores
+        por defecto con `enabled = false`, `send_time = 08:00`, `stale_after_days = 3` y la zona según el país de la
+        organización (`phone_country` 595: `America/Asuncion`; si no, `America/Argentina/Buenos_Aires`). Esa zona
+        también marca los límites del día de `getDailySummary`, aunque nadie haya configurado el mail.
+
+        Los destinatarios son miembros admin activos de la organización. Un id que dejó de serlo (se dio de baja
+        o pasó a asesor) **se descarta al leer la configuración y al enviar**: el GET no lo devuelve, así que
+        volver a guardar lo que devolvió no da 422, y el mail nunca llega a quien ya no es admin activo. Si con eso
+        no queda ningún destinatario, el GET devuelve `enabled = false` (no queda un mail «activo» que no le llega a nadie). Un mail
+        que no sea de un miembro no se acepta (se agrega después si hace falta).
+      x-roles: [admin]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DailyEmailConfig" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [reportes]
+      operationId: updateDailyEmailConfig
+      summary: Guarda la configuración del mail diario (reemplaza la anterior). Solo admin.
+      description: |
+        Con `enabled = true` hace falta al menos un destinatario (si no, 422). Un destinatario que no es admin
+        activo de la organización también es 422, y una zona que no es IANA válida, también. Un cuerpo con
+        campos de más es 422.
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DailyEmailConfig" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DailyEmailConfig" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /modules/reports/daily-email/test:
+    post:
+      tags: [reportes]
+      operationId: sendDailyEmailTest
+      summary: Manda el mail diario de hoy solo a quien lo pide, sin esperar la hora ni mirar `enabled`. Solo admin.
+      description: |
+        No cuenta como envío del día (no entra en `report_deliveries` como entrega normal) y no avisa a los
+        demás destinatarios.
+      x-roles: [admin]
+      responses:
+        "202": { description: Encolado, content: { application/json: { schema: { $ref: "#/components/schemas/DailyEmailTestResult" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -457,7 +539,80 @@ components:
     CreatedVia: { type: string, enum: [formulario, ia, import] }
     UnitKind: { type: string, enum: [lote, casa, departamento, duplex, monoambiente, local, oficina, deposito] }
     UnitStatus: { type: string, enum: [disponible, reservado, vendido] }
-    ModuleKey: { type: string, enum: [aguavista, chatbot, meta_inbox, public_lots, ai_assistant] }
+    ModuleKey: { type: string, enum: [aguavista, chatbot, meta_inbox, public_lots, ai_assistant, reports] }
+
+    DailyEmailConfig:
+      type: object
+      additionalProperties: false
+      required: [enabled, send_time, timezone, recipient_ids, stale_after_days]
+      properties:
+        enabled: { type: boolean, description: "Apagado por defecto" }
+        send_time: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", description: "Hora de envío, HH:MM en `timezone` (por defecto 08:00)", examples: ["08:00"] }
+        timezone: { type: string, description: "Zona horaria IANA de la organización", examples: ["America/Asuncion"] }
+        recipient_ids: { type: array, items: { type: string, format: uuid }, uniqueItems: true, maxItems: 20, description: "Miembros admin activos que reciben el mail" }
+        stale_after_days: { type: integer, minimum: 1, maximum: 30, description: "Días sin contacto para marcar una consulta como desatendida (por defecto 3)" }
+
+    DailyEmailTestResult:
+      type: object
+      required: [sent_to]
+      properties:
+        sent_to: { type: string, format: email, description: "Mail de quien lo pidió" }
+
+    CountByKey:
+      type: object
+      required: [key, name, count]
+      properties:
+        key: { type: string }
+        name: { type: string, description: "Nombre para mostrar, en español" }
+        count: { type: integer, minimum: 0 }
+
+    DailySummary:
+      type: object
+      required: [date, timezone, totals, by_agent, attention, funnel]
+      properties:
+        date: { type: string, format: date }
+        timezone: { type: string }
+        totals:
+          type: object
+          required: [new_leads, new_leads_by_channel, new_unassigned, interactions, interactions_by_type, stage_changes, won, lost, lost_by_reason]
+          properties:
+            new_leads: { type: integer, minimum: 0 }
+            new_leads_by_channel: { type: array, items: { $ref: "#/components/schemas/CountByKey" }, description: "Solo canales con consultas, de más a menos" }
+            new_unassigned: { type: integer, minimum: 0, description: "Consultas nuevas del día que siguen sin asesor" }
+            interactions: { type: integer, minimum: 0 }
+            interactions_by_type: { type: array, items: { $ref: "#/components/schemas/CountByKey" } }
+            stage_changes: { type: integer, minimum: 0 }
+            won: { type: integer, minimum: 0 }
+            lost: { type: integer, minimum: 0 }
+            lost_by_reason: { type: array, items: { $ref: "#/components/schemas/CountByKey" }, description: "`key` es el motivo; sin motivo, `sin_motivo`" }
+        by_agent:
+          type: array
+          description: Asesores y admins activos, por nombre
+          items:
+            type: object
+            required: [agent, new_leads, interactions, stage_changes, stale_leads]
+            properties:
+              agent: { $ref: "#/components/schemas/Agent" }
+              new_leads: { type: integer, minimum: 0, description: "Consultas nuevas asignadas a esta persona" }
+              interactions: { type: integer, minimum: 0, description: "Interacciones que registró" }
+              stage_changes: { type: integer, minimum: 0 }
+              stale_leads: { type: integer, minimum: 0, description: "Consultas abiertas suyas sin contacto hace más de `stale_after_days`" }
+        attention:
+          type: object
+          required: [stale_after_days, unassigned_leads, never_contacted_leads, inactive_agents]
+          properties:
+            stale_after_days: { type: integer, minimum: 1 }
+            unassigned_leads: { type: integer, minimum: 0, description: "Consultas abiertas sin asesor, de cualquier día" }
+            never_contacted_leads: { type: integer, minimum: 0, description: "Consultas abiertas sin ninguna interacción desde que entraron" }
+            inactive_agents: { type: array, items: { $ref: "#/components/schemas/Agent" }, description: "Asesores (sin contar a los admins) sin interacciones en el día" }
+        funnel:
+          type: array
+          items:
+            type: object
+            required: [stage, count]
+            properties:
+              stage: { $ref: "#/components/schemas/Stage" }
+              count: { type: integer, minimum: 0 }
 
     Branding:
       type: object
