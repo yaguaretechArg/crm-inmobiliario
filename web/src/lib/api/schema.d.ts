@@ -468,7 +468,8 @@ export interface paths {
          *
          *     Los destinatarios son miembros admin activos de la organización. Un id que dejó de serlo (se dio de baja
          *     o pasó a asesor) **se descarta al leer la configuración y al enviar**: el GET no lo devuelve, así que
-         *     volver a guardar lo que devolvió no da 422, y el mail nunca llega a quien ya no es admin activo. Un mail
+         *     volver a guardar lo que devolvió no da 422, y el mail nunca llega a quien ya no es admin activo. Si con eso
+         *     no queda ningún destinatario, el GET devuelve `enabled = false` (no queda un mail «activo» que no le llega a nadie). Un mail
          *     que no sea de un miembro no se acepta (se agrega después si hace falta).
          *
          */
